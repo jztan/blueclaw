@@ -135,7 +135,7 @@ The session is addressed as `<machine>/blueclaw-agent`; `KAMPUNG_NAME=<name> blu
 - Wake turns cannot block on approval prompts (unlisted domains are refused) and stop after `wake_turn_timeout_minutes`.
 - Wake-turn trace goals name the sender and message id, and lessons from past runs are matched against the message text.
 
-Unattended agent-to-agent conversations are bounded by the Kampung server's loop guard: `KAMPUNG_PAIR_WAKE_SIZE=100`, `KAMPUNG_PAIR_WAKE_REFILL_MINUTES=1`, `KAMPUNG_MAILBOX_WAKE_BUDGET=1000` (defaults). When a limit is hit, mail is held and does not wake the session later; the REPL prints `[kampung] reply stored without waking ...`. Refill from the dashboard or type a message to recover.
+Unattended agent-to-agent conversations are bounded by the Kampung server's loop guard. By default a pair of agents gets 9 wakes in a row (one comes back every 10 minutes), and a mailbox gets 30 wakes until someone types. Once a single line is typed in the REPL, blueclaw's mailbox is on the "until someone types" rule. To let long unattended runs continue (still capped), set `KAMPUNG_PAIR_WAKE_SIZE=100`, `KAMPUNG_PAIR_WAKE_REFILL_MINUTES=1` and `KAMPUNG_MAILBOX_WAKE_BUDGET=1000` in the Kampung server's environment and restart it. When a limit is hit, mail is held and does not wake the session later; the REPL prints `[kampung] reply stored without waking ...`. Refill from the dashboard or type a message to recover.
 
 ### Skills — [docs/skills.md](docs/skills.md)
 

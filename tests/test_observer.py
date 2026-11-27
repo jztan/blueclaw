@@ -632,3 +632,36 @@ class TestObserverSandboxMetadata:
         meta = build_sandbox_metadata()
         assert meta["fallback_reason"] == "docker unavailable"
         assert meta["mode"] == "inprocess"
+
+
+class TestKampungRecorderHook:
+    def test_after_tool_appends_recorder_text_after_truncation(
+        self, mock_before_event, mock_after_event
+    ):
+        class FakeRecorder:
+            seen = None
+
+            def on_tool_result(self, name, result, tool_input=None):
+                FakeRecorder.seen = (name, len(result["content"][0]["text"]))
+                return "LESSONS"
+
+        obs = ObserverHooks(console=Console(file=StringIO()))
+        obs.kampung = FakeRecorder()
+        obs.before_tool(mock_before_event)
+        mock_after_event.result["content"] = [{"text": "x" * 20000}]
+        obs.after_tool(mock_after_event)
+        content = mock_after_event.result["content"]
+        assert content[-1] == {"text": "LESSONS"}
+        assert len(content[0]["text"]) < 20000
+        assert FakeRecorder.seen == ("tool_name", 20000)
+
+    def test_recorder_exception_is_swallowed(self, mock_before_event, mock_after_event):
+        class Boom:
+            def on_tool_result(self, *a, **k):
+                raise RuntimeError("x")
+
+        obs = ObserverHooks(console=Console(file=StringIO()))
+        obs.kampung = Boom()
+        obs.before_tool(mock_before_event)
+        obs.after_tool(mock_after_event)
+        assert mock_after_event.result["content"] == [{"text": "output"}]

@@ -118,6 +118,7 @@ class ObserverHooks(HookProvider):
         self.trace_steps: list[TraceStep] = []
         self._step_starts: dict[str, tuple[float, int, dict]] = {}
         self.mcp_clients: list = []  # Track MCP clients for cleanup
+        self.kampung = None  # TurnRecorder, set by the REPL when Kampung is on
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
         registry.add_callback(BeforeToolCallEvent, self.before_tool)
@@ -254,6 +255,14 @@ class ObserverHooks(HookProvider):
         else:
             if not self.quiet:
                 self.console.print(f"  \u2713 {tool_name} {elapsed:.1f}s")
+            extra = None
+            if event.result and self.kampung is not None:
+                try:
+                    extra = self.kampung.on_tool_result(
+                        tool_name, event.result, tool_use.get("input")
+                    )
+                except Exception:
+                    logger.exception("kampung recorder failed")
             # Truncate tool result content
             if event.result:
                 save_output = (
@@ -262,6 +271,8 @@ class ObserverHooks(HookProvider):
                     else None
                 )
                 truncate_tool_result(event.result, save_output=save_output)
+                if extra:
+                    event.result["content"].append({"text": extra})
 
         if self.bus is not None:
             self.bus.emit(

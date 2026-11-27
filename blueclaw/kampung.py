@@ -24,6 +24,7 @@ import httpx
 from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
 
+from blueclaw.lessons import build_lessons_block
 from blueclaw.models import SessionConfig
 from blueclaw.tools import StdioSpec
 
@@ -520,3 +521,82 @@ class PromptWaker:
             self._pending.clear()
             self._restore = result.saved_text
         return result
+
+
+def _result_payload(result: Any) -> dict:
+    """The tool's JSON object from a Strands ToolResult, or {} if unparseable."""
+    try:
+        structured = result.get("structuredContent")
+        if isinstance(structured, dict):
+            return structured
+        data = json.loads(result["content"][0]["text"])
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _is_tool(name: str, wanted: str) -> bool:
+    return name == wanted or name.endswith("_" + wanted)
+
+
+class TurnRecorder:
+    """Watches Kampung inbox/send results during one agent turn."""
+
+    def __init__(self) -> None:
+        self.begin(wake=False, traces=[], on_lessons=lambda _d: None)
+
+    def begin(
+        self, *, wake: bool, traces: list, on_lessons: Callable[[dict], None]
+    ) -> None:
+        self.wake = wake
+        self.traces = traces
+        self.on_lessons = on_lessons
+        self.inbox_ok = False
+        self.messages: list[dict] = []
+        self.held: list[tuple[str, str]] = []
+        self._lessons_done = False
+
+    def on_tool_result(
+        self, tool_name: str, result: dict, tool_input: dict | None = None
+    ) -> str | None:
+        """Record a result; return extra text to append to it, if any."""
+        if _is_tool(tool_name, "inbox"):
+            data = _result_payload(result)
+            msgs = data.get("messages")
+            if "error" in data or not isinstance(msgs, list):
+                return None
+            self.inbox_ok = True
+            for m in msgs:
+                self.messages.append(
+                    {k: m.get(k) for k in ("id", "from", "reply_to", "mode", "body")}
+                )
+            if self.wake and not self._lessons_done:
+                self._lessons_done = True
+                asks = [m["body"] for m in self.messages if m["mode"] == "ask"]
+                text = (
+                    asks[0]
+                    if asks
+                    else "\n".join(str(m["body"]) for m in self.messages)
+                )
+                return build_lessons_block(
+                    text, self.traces, on_injected=self.on_lessons
+                )
+        elif _is_tool(tool_name, "send"):
+            data = _result_payload(result)
+            if data.get("wake") is False:
+                to = str((tool_input or {}).get("to", ""))
+                self.held.append((to, str(data.get("reason", ""))))
+        return None
+
+    def goal(self, default: str) -> str:
+        if not self.wake:
+            return default
+        if not self.messages:
+            return "kampung wake (no mail read)"
+        m = self.messages[0]
+        text = f"kampung {m['from']} {m['id']}: {str(m['body'])[:80]}"
+        extra = len(self.messages) - 1
+        return text + (f" (+{extra} more)" if extra else "")
+
+    def kampung_messages(self) -> list[dict] | None:
+        return list(self.messages) if self.messages else None

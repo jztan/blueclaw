@@ -335,9 +335,14 @@ class KampungLink:
         ]
 
 
+def _wakeable(peek: dict) -> int:
+    value = peek.get("wakeable", 0)
+    return value if isinstance(value, int) else 0
+
+
 def is_new_mail(peek: dict, marker: str | int | None) -> bool:
     """Kampung's own rule: newest-id compare, or a count on older servers."""
-    wakeable = peek.get("wakeable", 0)
+    wakeable = _wakeable(peek)
     newest = peek.get("newest")
     if isinstance(newest, str):
         return wakeable > 0 and newest != marker
@@ -351,31 +356,27 @@ class MailState:
         self._lock = threading.Lock()
         self._latest: dict = {}
         self._marker: str | int | None = None
-        self._notified: str | int | None = None
 
     def update(self, peek: dict) -> bool:
-        """Store the peek; True once per new message (not on every poll)."""
+        """Store the peek; True while it holds mail not yet handled."""
         with self._lock:
             self._latest = peek
-            if not is_new_mail(peek, self._marker):
-                return False
-            target = self._target()
-            fresh = target != self._notified
-            self._notified = target
-            return fresh
+            if isinstance(self._marker, int) and _wakeable(peek) < self._marker:
+                self._marker = _wakeable(peek)
+            return is_new_mail(peek, self._marker)
 
     def _target(self) -> str | int | None:
         newest = self._latest.get("newest")
-        return newest if isinstance(newest, str) else self._latest.get("wakeable", 0)
+        return newest if isinstance(newest, str) else _wakeable(self._latest)
 
     @property
     def wakeable(self) -> int:
         with self._lock:
-            return self._latest.get("wakeable", 0)
+            return _wakeable(self._latest)
 
     def wake_target(self) -> str | int | None:
         with self._lock:
-            return self._target() if self._latest.get("wakeable", 0) else None
+            return self._target() if _wakeable(self._latest) else None
 
     def mark_handled(self, target: str | int | None) -> None:
         with self._lock:

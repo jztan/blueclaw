@@ -71,7 +71,7 @@ def test_watcher_calls_on_new_mail_once_per_new_message():
     )
     calls = []
     run_watcher(link, MailState(), lambda: calls.append(1), stop_after=4)
-    assert len(calls) == 2
+    assert len(calls) == 4  # level-triggered: every poll while due
 
 
 def test_watcher_backs_off_and_logs_once(caplog):
@@ -106,3 +106,41 @@ def test_watcher_survives_failing_reregister_and_callback():
     link.reregister = lambda: (_ for _ in ()).throw(KampungOff("nope"))
     sleeps = run_watcher(link, MailState(), boom, stop_after=2)
     assert sleeps[0] == 2 and len(sleeps) == 2
+
+
+def test_watcher_refires_after_failed_callback_until_handled():
+    link = FakeLink(
+        [{"wakeable": 1, "newest": "a"}] * 3 + [{"wakeable": 2, "newest": "b"}]
+    )
+    state = MailState()
+    calls = []
+
+    def cb():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("wake failed")
+        if len(calls) == 2:
+            state.mark_handled("a")
+
+    run_watcher(link, state, cb, stop_after=5)
+    # 1: raised, 2: retried and handled, 3rd poll silent, 4th newer -> fires
+    assert len(calls) == 3
+
+
+def test_count_mode_marker_comes_down():
+    state = MailState()
+    state.update({"wakeable": 1})
+    state.mark_handled(1)
+    assert state.update({"wakeable": 1}) is False
+    assert state.update({"wakeable": 0}) is False
+    assert state.update({"wakeable": 1}) is True
+    assert state.due()
+
+
+def test_malformed_peek_never_raises():
+    state = MailState()
+    assert state.update({"wakeable": None, "newest": 5}) is False
+    assert state.update({"wakeable": "2"}) is False
+    assert state.wakeable == 0
+    assert state.wake_target() is None
+    assert not is_new_mail({"wakeable": None}, 0)

@@ -116,7 +116,7 @@ Commands: `/whoami`, `/start`, `/reset` (clears history), `/forget` (wipes both)
 
 ### Kampung (peer messaging)
 
-The interactive `blueclaw` session can join [Kampung](https://github.com/jztan/kampung) and exchange messages with agent sessions on other machines. It is off by default. It needs `kampung-mcp setup --server <url>` run once on the machine, and a kampung-mcp client that has `--version` and `--agent other` (the release after 0.10.0).
+The interactive `blueclaw` session can join [Kampung](https://github.com/jztan/kampung-mcp) and exchange messages with agent sessions on other machines. It is off by default. It needs `kampung-mcp setup --server <url>` run once on the machine, and a kampung-mcp client that has `--version` and `--agent other` (the release after 0.10.0).
 
 ```yaml
 kampung:

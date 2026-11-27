@@ -80,7 +80,7 @@ search for Python 3.13 new features
 
 ### Regression Testing — [docs/testing.md](docs/testing.md)
 
-Define expected behavior in YAML, run it as a CI test suite with TAP or JUnit output; multi-run Wilson CI scoring handles non-determinism. 11 deterministic assertions cover tools called, output content, file existence, cost, step count, duration, and tool order.
+Define expected behavior in YAML, run it as a CI test suite with TAP or JUnit output; multi-run Wilson CI scoring handles non-determinism. 12 deterministic assertions cover tools called, output content, file existence, cost, step count, duration, and tool order.
 
 ```bash
 blueclaw test spec.yaml
@@ -89,7 +89,7 @@ blueclaw test spec.yaml --format junit -o results.xml
 
 ### Context Management
 
-Tool outputs from older turns are automatically masked to keep token cost low across long sessions without losing model reasoning quality. A hybrid summarization mode is available for very long conversations.
+Tool outputs from older turns are automatically masked to keep token cost low across long sessions without losing model reasoning quality. Hybrid mode can also summarize after a long tool-heavy conversation; mask mode summarizes on context overflow, while `context.strategy: summarize` uses Strands' overflow summarization directly. When summarization runs, a shared task-continuation prompt carries forward corrections, pending work, next actions, and saved-output references. This working summary stays separate from durable `CONTEXT.md` memory. See [docs/testing.md](docs/testing.md#multi-turn-continuation-check) for the real-turn compaction check.
 
 ### HTTP API — [docs/api.md](docs/api.md)
 

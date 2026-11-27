@@ -19,6 +19,24 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 MASK_PLACEHOLDER = "[output omitted -- {n} chars]"
+CONTINUATION_SUMMARY_PROMPT = (
+    "Summarize the selected conversation history as a concise, "
+    "non-conversational working-state note. Do not address the user.\n"
+    "Use bullet points for the current objective and deliverables; the latest "
+    "applicable user constraints, decisions, and corrections (state which "
+    "earlier instruction was superseded); verified completed work; pending "
+    "deliverables or blockers; and the specific next action.\n"
+    "Preserve exact file paths and artifact references needed for pending "
+    "work, with retrieval hints. If an earlier summary is present, carry "
+    "forward its pending work, constraints, and associated artifact "
+    "references verbatim, even if they were not used in recent turns. "
+    "Prefer the latest applicable correction "
+    "over conflicting older instructions.\n"
+    "Omit routine chronology and low-value tool narration. Do not invent "
+    "outcomes, tool success or failure, completed work, references, or next "
+    "actions. Distinguish verified results from proposals. Include only "
+    "information supported by the selected messages."
+)
 
 
 class ObservationMaskingManager(ConversationManager):
@@ -40,6 +58,7 @@ class ObservationMaskingManager(ConversationManager):
         self.summarize_after = summarize_after
         self._summarizer = SummarizingConversationManager(
             summary_ratio=summary_ratio,
+            summarization_system_prompt=CONTINUATION_SUMMARY_PROMPT,
         )
         self._masked_chars = 0
         self.bus = None  # set by adapters per turn via runner.bus_for_turn

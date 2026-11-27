@@ -85,6 +85,26 @@ blueclaw test spec.yaml --model anthropic/claude-haiku-4-5-20251001
 
 Exit code: `0` on all pass/inconclusive, `1` on any failure.
 
+## Multi-turn continuation check
+
+The context-compaction regression uses pytest because `blueclaw test` YAML cases are single-turn. Activate the project's virtual environment before either check:
+
+```bash
+source .venv/bin/activate
+pytest tests/test_context.py tests/test_session.py tests/test_task_continuation.py -q
+```
+
+This runs the prompt-wiring and deterministic capture/split checks. The two model-backed cases skip unless you set `BLUECLAW_CONTINUATION_MODEL`. To run the real-turn gate with a locally installed Ollama model:
+
+```bash
+source .venv/bin/activate
+ollama list  # confirm qwen2.5:7b-instruct is available and Ollama is running
+BLUECLAW_CONTINUATION_MODEL=ollama/qwen2.5:7b-instruct \
+  pytest tests/test_task_continuation.py -k real_turns -v
+```
+
+Both `summarize` and `mask` cases must pass, not skip. They stage a correction and an unfinished draft in actual conversation turns, force compaction twice, check that a saved-output reference remains searchable, then ask the agent to finish the draft. Other provider/model overrides use the same `provider/model_id` format and require their normal credentials. Model-backed runs make real model calls and may take longer than the default suite.
+
 ## Per-run artifacts
 
 Every `blueclaw test` invocation persists artifacts under `~/blueclaw/test-runs/<invocation-ts>/`, regardless of whether the run passed or `--keep-workspace` was set. This is the answer to "what did the model actually say?" — no inference from regex misses.

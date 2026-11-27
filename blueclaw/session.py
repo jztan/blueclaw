@@ -16,7 +16,7 @@ from rich.console import Console
 from strands import Agent
 from strands.agent.conversation_manager import SummarizingConversationManager
 
-from blueclaw.context import ObservationMaskingManager
+from blueclaw.context import CONTINUATION_SUMMARY_PROMPT, ObservationMaskingManager
 
 # Lazy imports — avoid requiring all provider SDKs at module load
 AnthropicModel = None
@@ -538,7 +538,9 @@ def create_agent(
             summarize_after=config.context_summarize_after or 43,
         )
     else:  # "summarize" — legacy behavior
-        conversation_manager = SummarizingConversationManager()
+        conversation_manager = SummarizingConversationManager(
+            summarization_system_prompt=CONTINUATION_SUMMARY_PROMPT
+        )
 
     # Skills plugin (Strands 1.30+)
     plugins = []

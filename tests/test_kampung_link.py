@@ -253,3 +253,25 @@ def test_success_refreshes_session_file_so_sweep_spares_it(tmp_path, call):
     assert a.session_file.stat().st_mtime > time.time() - 60
     make_link(tmp_path, Recorder(), name="b").start()
     assert a.session_file.exists()
+
+
+@pytest.mark.parametrize(
+    "resp",
+    [
+        httpx.Response(404, json={"error": "unknown_session"}),
+        httpx.Response(409, json={"error": "session_ended"}),
+        httpx.Response(500),
+    ],
+)
+def test_failed_human_turn_does_not_refresh_file(tmp_path, resp):
+    def handler(req):
+        if req.url.path.endswith("/human-turn"):
+            return resp
+        return Recorder()(req)
+
+    link = make_link(tmp_path, handler)
+    link.start()
+    past = time.time() - 25 * 3600
+    os.utime(link.session_file, (past, past))
+    link.human_turn()
+    assert link.session_file.stat().st_mtime < time.time() - 24 * 3600

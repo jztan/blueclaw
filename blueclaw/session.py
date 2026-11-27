@@ -25,7 +25,7 @@ LiteLLMModel = None
 
 from blueclaw.lessons import build_lessons_block
 from blueclaw.models import RunRecord, RunTrace, SessionConfig, calculate_cost
-from blueclaw.tools import get_tools, get_mcp_servers
+from blueclaw.tools import StdioSpec, get_tools, get_mcp_servers
 from blueclaw.workspace import Workspace
 from blueclaw.approval import ApprovalHooks
 
@@ -514,10 +514,11 @@ def create_agent(
     session_manager=None,
     channel: str = "terminal",
     cancellation=None,
+    extra_mcp: list[StdioSpec] | None = None,
 ) -> Agent:
     """Construct and return a Strands Agent."""
     tools = load_tools(config, workspace=workspace, cancellation=cancellation)
-    mcp_clients = get_mcp_servers(config)
+    mcp_clients = get_mcp_servers(config, extra_mcp)
     tools.extend(mcp_clients)
 
     system_prompt = build_system_prompt(

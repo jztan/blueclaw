@@ -286,3 +286,39 @@ class TestRetrieveOutput:
         config = SessionConfig()
         with pytest.raises(ValueError):
             get_tools(["unknown"], config)
+
+
+def _capture_stdio_params(config, extra=None):
+    """Build servers with MCPClient/stdio_client patched; return the params."""
+    from blueclaw.tools import get_mcp_servers as build
+
+    captured = []
+    with (
+        patch("strands.tools.mcp.MCPClient", side_effect=lambda f: f),
+        patch(
+            "mcp.client.stdio.stdio_client",
+            side_effect=lambda params: captured.append(params),
+        ),
+    ):
+        for factory in build(config, extra):
+            factory()
+    return captured
+
+
+def test_mcp_stdio_entry_splits_args():
+    config = SessionConfig(tools=["mcp:foo-mcp serve --x 1"])
+    (params,) = _capture_stdio_params(config)
+    assert params.command == "foo-mcp"
+    assert params.args == ["serve", "--x", "1"]
+
+
+def test_extra_stdio_server_gets_cwd_and_env(tmp_path):
+    from blueclaw.tools import StdioSpec
+
+    spec = StdioSpec(["k", "adapter"], tmp_path, {"KAMPUNG_SESSION_FILE": "/f"})
+    (params,) = _capture_stdio_params(SessionConfig(tools=[]), [spec])
+    assert params.command == "k"
+    assert params.args == ["adapter"]
+    assert params.cwd == tmp_path
+    assert params.env["KAMPUNG_SESSION_FILE"] == "/f"
+    assert params.env["FASTMCP_LOG_LEVEL"] == "WARNING"

@@ -526,3 +526,14 @@ def test_next_capture_path_increments_within_conversations(tmp_path):
     p1.mkdir()
     p2 = next_capture_path(ws.root, "conv1")
     assert p2.name == "turn-002"
+
+
+def test_runner_session_passes_extra_mcp_to_create_agent(fake_session):
+    config, workspace = fake_session
+    extra = [MagicMock()]
+    with patch(
+        "blueclaw.runner.create_agent", return_value=_fake_agent_factory()
+    ) as mk:
+        with runner_session(config, workspace, model=MagicMock(), extra_mcp=extra):
+            pass
+    assert mk.call_args.kwargs["extra_mcp"] is extra

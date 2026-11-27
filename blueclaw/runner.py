@@ -35,6 +35,7 @@ from blueclaw.session import (
     extract_text,
 )
 from blueclaw.tool_outputs import ToolOutputStore
+from blueclaw.tools import StdioSpec
 from blueclaw.workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -580,6 +581,7 @@ def runner_session(
     observer_console: Console | None = None,
     observer_quiet: bool = True,
     cancellation: CancellationControl | None = None,
+    extra_mcp: list[StdioSpec] | None = None,
 ) -> Iterator[RunnerCtx]:
     """The only sanctioned way to construct an agent in BlueClaw.
 
@@ -611,6 +613,7 @@ def runner_session(
         session_manager=session_manager,
         channel=channel,
         cancellation=cancellation,
+        extra_mcp=extra_mcp,
     )
     if callback_handler is not _UNSET:
         create_agent_kwargs["callback_handler"] = callback_handler

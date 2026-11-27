@@ -219,6 +219,10 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
     if isinstance(bridges_section, dict):
         kwargs["bridges"] = bridges_section
 
+    kampung_section = config_data.get("kampung")
+    if isinstance(kampung_section, dict):
+        kwargs["kampung"] = kampung_section
+
     # Apply model override
     if model_override:
         provider, model_id = parse_model_override(model_override)
@@ -578,6 +582,7 @@ def create_agent(
         agent.state.set("agent_skills", {})
     # Attach refs for cleanup and metrics
     observer.mcp_clients = mcp_clients
+    observer.approval = approval_hooks
     observer.conversation_manager = conversation_manager
     return agent
 

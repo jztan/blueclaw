@@ -35,6 +35,13 @@ class CancellationControl:
             agent.cancel()
         return True
 
+    def reset(self) -> None:
+        """Clear stop state for the next turn; the attached agent is kept."""
+        with self._lock:
+            self.event.clear()
+            self._reason = None
+            self._finalizing = False
+
     def attach(self, agent: Any) -> None:
         with self._lock:
             self._agent = agent

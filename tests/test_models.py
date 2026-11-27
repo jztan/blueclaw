@@ -724,3 +724,25 @@ def test_run_trace_accepts_conversation_id():
         conversation_id="abc-123",
     )
     assert t.conversation_id == "abc-123"
+
+
+def test_record_and_trace_carry_kampung_messages():
+    ts = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    msgs = [{"id": "msg_0195f3a1", "from": "laptop/api#3f", "body": "hi"}]
+    plain = RunRecord(ts=ts, goal="g", tools=[], tokens=1)
+    assert plain.kampung_messages is None
+    rec = RunRecord(ts=ts, goal="g", tools=[], tokens=1, kampung_messages=msgs)
+    assert RunRecord.from_jsonl(rec.to_jsonl()).kampung_messages == msgs
+    trace = RunTrace(
+        run_id="r",
+        goal="g",
+        start_time=ts,
+        end_time=ts,
+        model_id="m",
+        steps=[],
+        total_tokens=1,
+        status="success",
+    )
+    assert trace.kampung_messages is None
+    trace.kampung_messages = msgs
+    assert RunTrace.model_validate_json(trace.to_json()).kampung_messages == msgs

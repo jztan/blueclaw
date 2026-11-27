@@ -214,3 +214,17 @@ def test_stop_racing_with_spawn_is_observed(tmp_path):
             allow_spawn.set()
             control.request_stop("user")
             thread.join(timeout=11)
+
+
+def test_cancellation_reset_allows_a_second_stop():
+    control = CancellationControl()
+    agent = Mock()
+    control.attach(agent)
+    assert control.request_stop("a")
+    control.begin_finalization()
+    control.reset()
+    assert not control.event.is_set()
+    assert control.reason is None
+    assert control.request_stop("b")
+    assert control.reason == "b"
+    assert agent.cancel.call_count == 2

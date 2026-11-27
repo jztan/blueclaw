@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Callable
 
 from blueclaw.models import RunTrace, classify_error
@@ -50,10 +51,14 @@ _STOPWORDS = {
 }
 
 
+_WAKE_PREFIX = re.compile(r"^kampung \S+ msg_[0-9a-f]+:\s*")
+
+
 def _goal_words(goal: str) -> set[str]:
     """Extract stemmed lowercase keyword set from a goal string."""
     words = set()
-    for raw in goal.lower().split():
+    goal = _WAKE_PREFIX.sub("", goal.lower())
+    for raw in goal.split():
         w = raw.strip("?.,!:;\"'()[]")
         if w and w not in _STOPWORDS and len(w) > 1:
             words.add(_stem(w))

@@ -537,3 +537,38 @@ def test_runner_session_passes_extra_mcp_to_create_agent(fake_session):
         with runner_session(config, workspace, model=MagicMock(), extra_mcp=extra):
             pass
     assert mk.call_args.kwargs["extra_mcp"] is extra
+
+
+def test_finalize_sets_kampung_messages(fake_session):
+    from blueclaw.runner import finalize
+
+    config, workspace = fake_session
+    msgs = [{"id": "msg_0195f3a1", "body": "hi"}]
+    with patch("blueclaw.runner.create_agent", return_value=_fake_agent_factory()):
+        with runner_session(config, workspace, model=MagicMock()) as ctx:
+            now = datetime.now(timezone.utc)
+            kwargs = dict(
+                goal="g",
+                source="eval",
+                conversation_id=None,
+                start_time=now,
+                end_time=now,
+                config=config,
+            )
+            outcome = finalize(ctx, _fake_result(), kampung_messages=msgs, **kwargs)
+            default = finalize(ctx, _fake_result(), **kwargs)
+    assert outcome.trace.kampung_messages == msgs
+    assert outcome.record.kampung_messages == msgs
+    assert default.trace.kampung_messages is None
+    assert default.record.kampung_messages is None
+
+
+def test_ctx_exposes_approval_hooks(fake_session):
+    config, workspace = fake_session
+    config = config.model_copy(update={"tools": []})
+    model = MagicMock()
+    model.stateful = False
+    with runner_session(config, workspace, model=model) as ctx:
+        assert ctx.approval is not None
+        ctx.approval.scripted = True
+        assert ctx.approval.scripted is True

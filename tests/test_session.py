@@ -47,6 +47,21 @@ class TestLoadConfig:
         assert cfg.provider == "ollama"
         assert cfg.model_id == "llama3"
 
+    def test_load_config_reads_kampung_block(self, tmp_path):
+        yaml_path = tmp_path / "blueclaw.yaml"
+        yaml_path.write_text(
+            yaml.dump({"kampung": {"enabled": True, "mailbox": "box-1"}})
+        )
+        cfg = load_config(yaml_path)
+        assert cfg.kampung.enabled is True
+        assert cfg.kampung.mailbox == "box-1"
+        assert cfg.kampung.command == "kampung-mcp adapter --agent other"
+        assert cfg.kampung.wake_turn_timeout_minutes == 20
+
+        absent = load_config(tmp_path / "missing.yaml")
+        assert absent.kampung.enabled is False
+        assert absent.kampung.mailbox == "blueclaw-agent"
+
     def test_load_config_defaults(self, tmp_path):
         yaml_path = tmp_path / "missing.yaml"
         cfg = load_config(yaml_path)

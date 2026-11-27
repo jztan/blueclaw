@@ -164,6 +164,7 @@ def harness(tmp_path, monkeypatch):
     h.events = events
     h.workspace = Workspace(tmp_path)
     h.config = SessionConfig()
+    h.config.kampung.enabled = True
     h.out = io.StringIO()
     h.console = Console(file=h.out, width=200)
     h.link = FakeLink(events)
@@ -222,13 +223,11 @@ def _wake():
     return PromptWake("")
 
 
-def test_kampung_off_prints_reason_and_runs_normally(tmp_path, monkeypatch):
+def _off_harness(tmp_path, monkeypatch, why):
     from tests.helpers.runner_stubs import install_stub_runner
 
     install_stub_runner(monkeypatch)
-    monkeypatch.setattr(
-        session_mod, "why_off", lambda _c: "kampung is off: disabled in blueclaw.yaml"
-    )
+    monkeypatch.setattr(session_mod, "why_off", why)
 
     def boom(*_a, **_k):
         raise AssertionError("no link when kampung is off")
@@ -245,10 +244,47 @@ def test_kampung_off_prints_reason_and_runs_normally(tmp_path, monkeypatch):
 
     monkeypatch.setattr(session_mod, "PromptSession", _Prompt)
     out = io.StringIO()
-    ws = Workspace(tmp_path)
-    session_mod.run_chat_loop(ws, Console(file=out, width=200), SessionConfig())
-    assert "[kampung] off: disabled in blueclaw.yaml" in out.getvalue()
+    return out, Console(file=out, width=200), Workspace(tmp_path)
+
+
+def test_kampung_off_prints_reason_and_runs_normally(tmp_path, monkeypatch):
+    out, console, ws = _off_harness(
+        tmp_path, monkeypatch, lambda _c: "kampung is off: no kampung config"
+    )
+    config = SessionConfig()
+    config.kampung.enabled = True
+    session_mod.run_chat_loop(ws, console, config)
+    assert "[kampung] off: no kampung config" in out.getvalue()
     assert [r.goal for r in ws.read_history()] == ["hi"]
+
+
+def test_kampung_disabled_prints_nothing(tmp_path, monkeypatch):
+    def never(_c):
+        raise AssertionError("why_off is not consulted when disabled")
+
+    out, console, ws = _off_harness(tmp_path, monkeypatch, never)
+    session_mod.run_chat_loop(ws, console, SessionConfig())
+    assert "kampung" not in out.getvalue()
+    assert [r.goal for r in ws.read_history()] == ["hi"]
+
+
+def test_watcher_start_failure_runs_with_kampung_off(harness, monkeypatch):
+    def broken_start(self):
+        raise RuntimeError("cannot start thread")
+
+    monkeypatch.setattr(FakeWatcher, "start", broken_start)
+    # with kampung off the loop prompts through PromptSession directly
+    monkeypatch.setattr(
+        session_mod,
+        "PromptSession",
+        lambda: type("P", (), {"prompt": lambda _s, m: FakeWaker.prompt(None, m)})(),
+    )
+    harness.run(["hello"])
+    assert "[kampung] off: RuntimeError: cannot start thread" in harness.text()
+    assert ADDRESS not in harness.text()
+    assert "close" in harness.events
+    assert [c[0] for c in harness.agent.calls] == ["hello"]
+    assert "peek" not in harness.events  # no follow-up: kampung is off
 
 
 def test_startup_prints_address_and_warnings_and_passes_extra_mcp(harness):
@@ -535,3 +571,56 @@ def test_close_runs_on_sighup(harness):
         harness.run([hangup])
     assert harness.events[-3:] == ["watcher.stop", "close", "mcp_cleanup"]
     assert signal.getsignal(signal.SIGHUP) == previous
+
+
+def test_no_followup_for_reported_mail_but_newer_mail_follows_up(harness):
+    def wake():
+        FakeWatcher.instances[0].deliver(_mail(newest="msg_b"))
+        return _wake()
+
+    # same stuck mail after the report, then newer mail
+    harness.link.peeks = [_mail(newest="msg_b"), _mail(n=3, newest="msg_c")]
+    harness.agent.behaviours = [_answer, _answer, _answer, _answer, _answer]
+    harness.run([wake, "one", "two"])
+    inputs = [c[0] for c in harness.agent.calls]
+    retry3 = "You have 3 unread Kampung message(s). Call the kampung inbox tool now."
+    nudge3 = "3 Kampung message(s) waiting. Call the kampung inbox tool to read them."
+    assert inputs == [NUDGE, RETRY, "one", "two", nudge3, retry3]
+
+
+def test_wake_cycle_skips_when_mail_went_away():
+    from blueclaw.kampung import MailState, TurnRecorder
+
+    state = MailState()
+    state.update(_mail(newest="msg_a"))
+    state.mark_handled("msg_a")
+    state.update({"wakeable": 0, "newest": None})
+    kampung = type("K", (), {"state": state, "recorder": TurnRecorder()})()
+    out = io.StringIO()
+    calls = []
+    session_mod._wake_cycle(
+        kampung, Console(file=out), lambda *a, **k: calls.append(a) or True
+    )
+    assert calls == []
+    assert out.getvalue() == ""
+    # marker kept: the handled mail does not come back as new
+    assert not state.update(_mail(newest="msg_a"))
+
+
+def test_human_turn_failure_is_swallowed(harness, monkeypatch):
+    attempted = threading.Event()
+    hooked = []
+    monkeypatch.setattr(threading, "excepthook", lambda args: hooked.append(args))
+
+    def raising_human_turn():
+        attempted.set()
+        raise RuntimeError("unexpected")
+
+    harness.link.human_turn = raising_human_turn
+    harness.run(["hello", "again"])
+    assert attempted.wait(2)
+    for t in threading.enumerate():
+        if t is not threading.current_thread() and t.daemon:
+            t.join(0.5)
+    assert hooked == []
+    assert [c[0] for c in harness.agent.calls] == ["hello", "again"]

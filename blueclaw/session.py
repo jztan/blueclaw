@@ -700,10 +700,16 @@ class _KampungRepl:
         self.watcher = Watcher(link, self.state, self.waker.request)
 
     def human_turn(self) -> None:
-        threading.Thread(target=self.link.human_turn, daemon=True).start()
+        threading.Thread(target=self._send_human_turn, daemon=True).start()
+
+    def _send_human_turn(self) -> None:
+        try:
+            self.link.human_turn()
+        except Exception as e:  # a thread traceback would land in the prompt
+            logger.debug("kampung human-turn failed: %s", e)
 
     def mail_waiting(self) -> bool:
-        """End-of-turn peek: is wakeable mail waiting? Never raises."""
+        """End-of-turn peek: is unhandled mail waiting? Never raises."""
         try:
             peek = self.link.peek()
         except SessionGone:
@@ -715,8 +721,7 @@ class _KampungRepl:
         except Exception as e:
             logger.warning("kampung end-of-turn peek failed: %s", e)
             return False
-        self.state.update(peek)
-        return self.state.wakeable > 0
+        return self.state.update(peek)  # new mail only, per the marker
 
     def stop(self) -> None:
         """Stop the watcher, then end the session. Idempotent, never raises."""
@@ -734,13 +739,17 @@ def _start_kampung(
     prompt_session: PromptSession,
     console: Console,
 ) -> _KampungRepl | None:
-    """Register and start watching, or print why Kampung is off."""
+    """Register and start watching, or print why Kampung is off. Never raises."""
+    if not config.kampung.enabled:
+        return None  # not configured: say nothing
     link = None
     try:
         reason = why_off(config)
         if reason is None:
             link = KampungLink(config, workspace.root, session_id)
             address = link.start()
+            kampung = _KampungRepl(link, prompt_session)
+            kampung.watcher.start()
     except KampungOff as e:
         reason = str(e)
     except Exception as e:
@@ -753,8 +762,6 @@ def _start_kampung(
     _say(console, address)
     for warning in link.warnings:
         _say(console, f"[kampung] {warning}")
-    kampung = _KampungRepl(link, prompt_session)
-    kampung.watcher.start()
     return kampung
 
 
@@ -787,6 +794,8 @@ def _wake_cycle(
     state, recorder = kampung.state, kampung.recorder
     n = state.wakeable
     target = state.wake_target()
+    if n == 0 or target is None:
+        return  # the mail went away since it was seen; nothing to wake for
     _say(console, f"[kampung] {n} message(s) waiting, waking")
     try:
         run_turn(_NUDGE.format(n=n), wake=True)

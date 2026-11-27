@@ -240,3 +240,16 @@ def test_outbox_warning_when_workspace_inside_git_subdir(tmp_path):
     top = make_link(tmp_path, Recorder(), name="t", root=repo)
     top.start()
     assert top.warnings == []
+
+
+@pytest.mark.parametrize("call", ["peek", "human_turn"])
+def test_success_refreshes_session_file_so_sweep_spares_it(tmp_path, call):
+    rec = Recorder(peek=httpx.Response(200, json={}))
+    a = make_link(tmp_path, rec, name="a")
+    a.start()
+    past = time.time() - 25 * 3600
+    os.utime(a.session_file, (past, past))
+    getattr(a, call)()
+    assert a.session_file.stat().st_mtime > time.time() - 60
+    make_link(tmp_path, Recorder(), name="b").start()
+    assert a.session_file.exists()

@@ -265,6 +265,13 @@ class KampungLink:
     def reregister(self) -> None:
         self._register()
 
+    def _touch(self) -> None:
+        """Keep the live session file young so other sessions' sweeps skip it."""
+        try:
+            os.utime(self.session_file)
+        except OSError:
+            pass
+
     def peek(self) -> dict:
         if self._session is None:
             raise SessionGone("not registered")
@@ -273,6 +280,7 @@ class KampungLink:
         except (httpx.HTTPError, KampungOff) as e:
             raise KampungOff(f"peek failed ({e})") from e
         if resp.status_code == 200:
+            self._touch()
             try:
                 data = resp.json()
             except ValueError:
@@ -288,6 +296,7 @@ class KampungLink:
             return
         try:
             self._client().post(f"/v1/sessions/{self._session}/human-turn", json={})
+            self._touch()
         except (httpx.HTTPError, KampungOff) as e:
             logger.warning("kampung human-turn failed: %s", e)
 

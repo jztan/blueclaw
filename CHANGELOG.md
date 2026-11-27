@@ -5,6 +5,9 @@ All notable changes to blueclaw will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Kampung peer support: the interactive session can join Kampung via a
+  `kampung:` block in `blueclaw.yaml` (off by default), wakes on incoming mail,
+  and answers as `<machine>/blueclaw-agent`. See the README for details.
 - HTTP requests may include a `request_id`; `POST /requests/{request_id}/cancel`
   requests cooperative Stop for an active run. Streaming and non-streaming
   playground runs now show Stopping until the original response confirms
@@ -26,6 +29,10 @@ All notable changes to blueclaw will be documented in this file.
 - Stop is cooperative at SDK checkpoints. A stalled model provider or tool
   may delay the terminal acknowledgement; Stop does not reverse side effects
   that already occurred.
+
+### Changed
+- `mcp:` stdio entries in `tools:` are now split shell-style, so a command
+  path containing spaces must be quoted.
 
 ### Fixed
 - Raw event rows in the trace dashboard now preserve their JSON when expanded;

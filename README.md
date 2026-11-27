@@ -114,6 +114,29 @@ blueclaw telegram --echo --allow 12345  # smoke test, no model calls
 
 Commands: `/whoami`, `/start`, `/reset` (clears history), `/forget` (wipes both). Inspect per-chat history from the host with `blueclaw history --chat <id>` or `--all-chats`.
 
+### Kampung (peer messaging)
+
+The interactive `blueclaw` session can join [Kampung](https://github.com/jztan/kampung) and exchange messages with agent sessions on other machines. It is off by default. It needs `kampung-mcp setup --server <url>` run once on the machine, and a kampung-mcp client that has `--version` and `--agent other` (the release after 0.10.0).
+
+```yaml
+kampung:
+  enabled: true
+  # defaults, shown for reference:
+  # command: "kampung-mcp adapter --agent other"
+  # mailbox: blueclaw-agent
+  # wake_turn_timeout_minutes: 20
+```
+
+The session is addressed as `<machine>/blueclaw-agent`; `KAMPUNG_NAME=<name> blueclaw` names it. Only the interactive REPL joins (not `serve`, `telegram`, `test`, or Docker sandbox mode).
+
+- An idle prompt wakes within a few seconds of new mail. A half-typed line waits until 60 s without a keystroke, then is restored after the turn.
+- After a typed turn, one follow-up turn runs if new mail arrived.
+- A wake turn that does not read the inbox gets one retry, then a printed report.
+- Wake turns cannot block on approval prompts (unlisted domains are refused) and stop after `wake_turn_timeout_minutes`.
+- Wake-turn trace goals name the sender and message id, and lessons from past runs are matched against the message text.
+
+Unattended agent-to-agent conversations are bounded by the Kampung server's loop guard: `KAMPUNG_PAIR_WAKE_SIZE=100`, `KAMPUNG_PAIR_WAKE_REFILL_MINUTES=1`, `KAMPUNG_MAILBOX_WAKE_BUDGET=1000` (defaults). When a limit is hit, mail is held and does not wake the session later; the REPL prints `[kampung] reply stored without waking ...`. Refill from the dashboard or type a message to recover.
+
 ### Skills — [docs/skills.md](docs/skills.md)
 
 Skills are directories containing a `SKILL.md` (YAML frontmatter + markdown body) that the agent loads on demand, built on the [AgentSkills.io](https://agentskills.io) standard. Install from a local path, git URL (with optional `#subdir`), or direct HTTPS to raw `SKILL.md`. Per-project skills under `<project>/.blueclaw/skills/` take precedence over user-global skills under `~/blueclaw/skills/`.

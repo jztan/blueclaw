@@ -2,6 +2,10 @@
 
 from unittest.mock import MagicMock, Mock, patch
 
+import pytest
+from strands.types.exceptions import ContextWindowOverflowException
+
+import blueclaw.context as context
 from blueclaw.context import ObservationMaskingManager
 from blueclaw.tool_outputs import extract_artifact_refs
 
@@ -285,6 +289,24 @@ class TestHybridMode:
         with patch.object(mgr._summarizer, "reduce_context") as mock_reduce:
             mgr.apply_management(agent)
         mock_reduce.assert_not_called()
+
+
+@pytest.mark.parametrize("threshold", [None, 2])
+def test_internal_summarizer_uses_continuation_prompt(threshold):
+    mgr = ObservationMaskingManager(summarize_after=threshold)
+    prompt = getattr(context, "CONTINUATION_SUMMARY_PROMPT", None)
+    assert prompt is not None
+    assert mgr._summarizer.summarization_system_prompt == prompt
+    for phrase in ("correction", "pending", "next action", "artifact"):
+        assert phrase in prompt.lower()
+
+
+def test_short_conversation_keeps_sdk_overflow_error():
+    mgr = ObservationMaskingManager()
+    agent = MagicMock()
+    agent.messages = [_make_user_text("start")]
+    with pytest.raises(ContextWindowOverflowException):
+        mgr.reduce_context(agent, e=ContextWindowOverflowException("overflow"))
 
 
 # --- BeforeModelCallEvent hook ---

@@ -6,7 +6,7 @@ Upcoming work only. Released changes belong in [CHANGELOG.md](../CHANGELOG.md). 
 
 ## v3.1 — Reliable Execution and Feedback (planned)
 
-Make everyday runs dependable: stopping a run has a clear outcome, partial work remains inspectable, large tool outputs can be retrieved after truncation, and conversation summaries preserve corrections and unfinished tasks. The playground shows current activity and lets users read earlier messages without being pulled back to the bottom. The trace CLI makes captured artifacts easier to find.
+Remaining work: keep the playground's scroll position stable during streaming, show live model/tool activity, and display capture paths in the trace CLI. Cancellation with partial captures, recoverable large tool outputs, and task-continuation summaries are implemented under [Unreleased](../CHANGELOG.md#unreleased).
 
 ## v3.2 — Context Efficiency and Transcript Readability (planned)
 

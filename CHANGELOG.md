@@ -18,6 +18,9 @@ All notable changes to blueclaw will be documented in this file.
 - Large successful tool outputs are saved in per-turn capture artifacts
   before preview truncation. The `retrieve_tool_output` tool searches saved
   outputs for bounded snippets, and references survive context masking.
+- Conversation compaction now uses a task-continuation prompt across mask,
+  hybrid, and summarize strategies to retain corrections, pending work,
+  next actions, and saved-output references.
 
 ### Notes
 - Stop is cooperative at SDK checkpoints. A stalled model provider or tool

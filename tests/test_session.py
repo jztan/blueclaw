@@ -512,6 +512,9 @@ class TestCreateAgent:
         create_agent(cfg, ws, observer, model=MagicMock())
         cm = mock_agent_cls.call_args.kwargs["conversation_manager"]
         assert isinstance(cm, SummarizingConversationManager)
+        from blueclaw.context import CONTINUATION_SUMMARY_PROMPT
+
+        assert cm.summarization_system_prompt == CONTINUATION_SUMMARY_PROMPT
 
     @patch("blueclaw.session.Agent")
     def test_create_agent_attaches_cm_to_observer(self, mock_agent_cls, tmp_path):

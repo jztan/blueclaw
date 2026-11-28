@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 import logging
 import os
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -25,9 +27,19 @@ LiteLLMModel = None
 
 from blueclaw.lessons import build_lessons_block
 from blueclaw.models import RunRecord, RunTrace, SessionConfig, calculate_cost
-from blueclaw.tools import get_tools, get_mcp_servers
+from blueclaw.tools import StdioSpec, get_tools, get_mcp_servers
 from blueclaw.workspace import Workspace
 from blueclaw.approval import ApprovalHooks
+from blueclaw.cancellation import CancellationControl
+from blueclaw.kampung import PromptWake, TurnRecorder
+from blueclaw.kampung.repl import (
+    _ADAPTER_FAILED,
+    _install_sighup,
+    _restore_sighup,
+    _say,
+    _start_kampung,
+    _wake_cycle,
+)
 
 if TYPE_CHECKING:
     from blueclaw.runner import RunOutcome
@@ -218,6 +230,10 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
     bridges_section = config_data.get("bridges", {})
     if isinstance(bridges_section, dict):
         kwargs["bridges"] = bridges_section
+
+    kampung_section = config_data.get("kampung")
+    if isinstance(kampung_section, dict):
+        kwargs["kampung"] = kampung_section
 
     # Apply model override
     if model_override:
@@ -514,10 +530,11 @@ def create_agent(
     session_manager=None,
     channel: str = "terminal",
     cancellation=None,
+    extra_mcp: list[StdioSpec] | None = None,
 ) -> Agent:
     """Construct and return a Strands Agent."""
     tools = load_tools(config, workspace=workspace, cancellation=cancellation)
-    mcp_clients = get_mcp_servers(config)
+    mcp_clients = get_mcp_servers(config, extra_mcp)
     tools.extend(mcp_clients)
 
     system_prompt = build_system_prompt(
@@ -577,6 +594,7 @@ def create_agent(
         agent.state.set("agent_skills", {})
     # Attach refs for cleanup and metrics
     observer.mcp_clients = mcp_clients
+    observer.approval = approval_hooks
     observer.conversation_manager = conversation_manager
     return agent
 
@@ -650,6 +668,177 @@ class BackgroundContextUpdater:
             self._thread.join(timeout=timeout)
 
 
+@dataclass
+class _ChatStats:
+    turns: int = 0
+    tool_calls: int = 0
+
+
+def _finish_cancellation(ctx) -> str | None:
+    """Close the turn's stop window; the stop reason, if the turn was stopped."""
+    control = ctx.cancellation
+    if not isinstance(control, CancellationControl):
+        return None
+    return control.begin_finalization()
+
+
+def _run_one_turn(
+    ctx,
+    *,
+    workspace: Workspace,
+    config: SessionConfig,
+    console: Console,
+    session_id: str,
+    agent_input: Any,
+    goal: str,
+    lessons_goal: str | None,
+    recorder: TurnRecorder | None,
+    wake: bool,
+    timeout_s: float | None,
+    attachments: list | tuple = (),
+    stats: _ChatStats | None = None,
+) -> bool:
+    """Run one agent turn and persist it; True when it finished without error.
+
+    A wake turn stopped by its deadline counts as an error (False).
+
+    `lessons_goal` is the text lessons are matched against (None skips the
+    prepend, as for Kampung nudges). Wake turns run with scripted approval
+    and, when `timeout_s` is set, a deadline that stops the turn.
+    """
+    from blueclaw.runner import (
+        bus_for_turn,
+        finalize,
+        finalize_error,
+        next_capture_path,
+    )
+    from blueclaw.uploads import build_agent_input
+
+    if isinstance(ctx.cancellation, CancellationControl):
+        ctx.cancellation.reset()
+    approval = ctx.approval
+    saved_scripted = getattr(approval, "scripted", None)
+    if approval is not None and wake:
+        approval.scripted = True
+    timer: threading.Timer | None = None
+    start_time = datetime.now(timezone.utc)
+    capture_path = next_capture_path(workspace.root, session_id)
+    ok = False
+    try:
+        with bus_for_turn(ctx.observer, capture_path, cid=session_id):
+            try:
+                try:
+                    traces = workspace.list_traces(limit=50)
+                except Exception:
+                    traces = []
+
+                def on_lessons_injected(lesson_stats: dict) -> None:
+                    b = getattr(ctx.observer, "bus", None)
+                    if b is not None:
+                        b.emit({"type": "lesson.injected", **lesson_stats})
+
+                if recorder is not None:
+                    recorder.begin(
+                        wake=wake, traces=traces, on_lessons=on_lessons_injected
+                    )
+                if lessons_goal is not None:
+                    try:
+                        lessons = build_lessons_block(
+                            lessons_goal, traces, on_injected=on_lessons_injected
+                        )
+                        if lessons:
+                            agent_input = build_agent_input(
+                                list(attachments), f"{lessons}\n\n{lessons_goal}"
+                            )
+                    except Exception:
+                        pass
+
+                if (
+                    wake
+                    and timeout_s
+                    and isinstance(ctx.cancellation, CancellationControl)
+                ):
+                    timer = threading.Timer(
+                        timeout_s, ctx.cancellation.request_stop, ("kampung_timeout",)
+                    )
+                    timer.daemon = True
+                    timer.start()
+
+                result = ctx.agent(agent_input)
+                reason = _finish_cancellation(ctx)
+                end_time = datetime.now(timezone.utc)
+                turn_goal = recorder.goal(goal) if recorder is not None else goal
+                status = None
+                if reason == "kampung_timeout":
+                    status = "error"
+                elif reason is not None:
+                    status = "cancelled"
+                outcome = finalize(
+                    ctx,
+                    result,
+                    goal=turn_goal,
+                    source="terminal",
+                    conversation_id=session_id,
+                    start_time=start_time,
+                    end_time=end_time,
+                    config=config,
+                    capture_path=capture_path,
+                    workspace_root=workspace.root,
+                    status=status,
+                    termination_reason=reason,
+                    usage_complete=reason is None,
+                    kampung_messages=(
+                        recorder.kampung_messages() if recorder is not None else None
+                    ),
+                )
+                if stats is not None:
+                    stats.turns += 1
+                    stats.tool_calls += len(outcome.record.tools)
+                elapsed = (end_time - start_time).total_seconds()
+
+                try:
+                    write_turn_checkpoint(workspace, turn_goal, result.message)
+                except Exception as e:
+                    logger.debug("Failed to write turn checkpoint: %s", e)
+
+                print_run_summary(outcome, console=console, elapsed=elapsed)
+                workspace.write_trace(outcome.trace)
+                workspace.append_history(outcome.record)
+
+                cm = getattr(ctx.observer, "conversation_manager", None)
+                if cm is not None and hasattr(cm, "reset_metrics"):
+                    cm.reset_metrics()
+                ctx.observer.reset()
+                ok = reason != "kampung_timeout"
+            except Exception as exc:
+                end_time = datetime.now(timezone.utc)
+                console.print(f"[red]agent error:[/red] {exc}")
+                finalize_error(
+                    ctx,
+                    exc,
+                    goal=recorder.goal(goal) if recorder is not None else goal,
+                    source="terminal",
+                    conversation_id=session_id,
+                    start_time=start_time,
+                    end_time=end_time,
+                    config=config,
+                    capture_path=capture_path,
+                    workspace_root=workspace.root,
+                    kampung_messages=(
+                        recorder.kampung_messages() if recorder is not None else None
+                    ),
+                )
+    finally:
+        if timer is not None:
+            timer.cancel()
+        if approval is not None and wake:
+            approval.scripted = saved_scripted
+    if recorder is not None:
+        for to, reason in recorder.held:
+            _say(console, f"[kampung] reply stored without waking {to}: {reason}")
+    return ok
+
+
 def run_chat_loop(
     workspace: Workspace,
     console: Console,
@@ -661,19 +850,17 @@ def run_chat_loop(
 
     The chat loop holds a single runner_session across many turns —
     agent.messages accumulates conversation history because terminal has
-    no FileSessionManager. Each turn invokes ctx.agent(...) then calls
-    finalize (or finalize_error on adapter-caught exception). The
+    no FileSessionManager. Each turn goes through `_run_one_turn`. The
     context manager's __exit__ runs MCP cleanup once at loop end.
+
+    With Kampung on, an idle prompt wakes on peer mail and runs a nudge
+    turn; a typed turn is followed by one end-of-turn mail check. Shutdown
+    stops the watcher and ends the Kampung session before MCP cleanup and
+    the context updater's wait.
     """
     import secrets
 
-    from blueclaw.runner import (
-        bus_for_turn,
-        finalize,
-        finalize_error,
-        next_capture_path,
-        runner_session,
-    )
+    from blueclaw.runner import runner_session
 
     session_id = (
         f"{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
@@ -694,137 +881,141 @@ def run_chat_loop(
         "q",
     }
     prompt_session = PromptSession()
-    turn_count = 0
-    total_tool_calls = 0
+    stats = _ChatStats()
+    updater = None
+    kampung = _start_kampung(config, workspace, session_id, prompt_session, console)
+    sighup = _install_sighup() if kampung is not None else (False, None)
+    wake_timeout_s = config.kampung.wake_turn_timeout_minutes * 60
 
-    with runner_session(
-        config,
-        workspace,
-        model,
-        callback_handler=_StreamingCallback(file=console.file),
-        channel="terminal",
-        scripted=scripted,
-        observer_console=console,
-        observer_quiet=False,
-    ) as ctx:
-        updater = BackgroundContextUpdater(model, workspace) if model else None
-        try:
-            while True:
-                try:
-                    user_input = prompt_session.prompt("blueclaw> ")
-                except (KeyboardInterrupt, EOFError):
-                    break
+    def open_runner(extra_mcp):
+        return runner_session(
+            config,
+            workspace,
+            model,
+            callback_handler=_StreamingCallback(file=console.file),
+            channel="terminal",
+            scripted=scripted,
+            observer_console=console,
+            observer_quiet=False,
+            extra_mcp=extra_mcp,
+        )
 
-                stripped = user_input.strip()
-                if not stripped:
-                    continue
-                if stripped.lower() in exit_commands:
-                    break
+    try:
+        with contextlib.ExitStack() as stack:
+            try:
+                extra = kampung.link.extra_mcp() if kampung is not None else None
+                ctx = stack.enter_context(open_runner(extra))
+            except Exception as e:
+                if kampung is None:
+                    raise
+                # Strands starts MCP tools when it builds the Agent, so a
+                # broken kampung-mcp adapter fails here: carry on without it.
+                logger.warning("kampung adapter failed to start: %s", e)
+                kampung.stop()
+                kampung = None
+                _say(console, _ADAPTER_FAILED)
+                ctx = stack.enter_context(open_runner(None))
+            updater = BackgroundContextUpdater(model, workspace) if model else None
+            recorder = kampung.recorder if kampung is not None else None
+            if recorder is not None:
+                ctx.observer.kampung = recorder
 
-                turn_count += 1
-
-                from blueclaw.uploads import (
-                    UploadError,
-                    build_agent_input,
-                    parse_at_attachments,
+            def run_turn(
+                agent_input,
+                *,
+                wake: bool,
+                goal: str | None = None,
+                lessons_goal: str | None = None,
+                attachments=(),
+            ) -> bool:
+                ok = _run_one_turn(
+                    ctx,
+                    workspace=workspace,
+                    config=config,
+                    console=console,
+                    session_id=session_id,
+                    agent_input=agent_input,
+                    goal=goal if goal is not None else str(agent_input),
+                    lessons_goal=lessons_goal,
+                    recorder=recorder,
+                    wake=wake,
+                    timeout_s=wake_timeout_s if wake else None,
+                    attachments=attachments,
+                    stats=stats,
                 )
+                if ok and updater and (stats.turns >= 2 or stats.tool_calls > 0):
+                    updater.trigger(ctx.agent)
+                return ok
 
-                cleaned_message, attachments, failed = parse_at_attachments(stripped)
-                for att in attachments:
-                    console.print(f"[dim]attached:[/dim] {att.path} ({att.mime_type})")
-                for token, reason in failed:
-                    console.print(
-                        f"[yellow]could not attach[/yellow] {token}: {reason}"
+            try:
+                while True:
+                    try:
+                        if kampung is not None:
+                            user_input = kampung.waker.prompt("blueclaw> ")
+                        else:
+                            user_input = prompt_session.prompt("blueclaw> ")
+                    except (KeyboardInterrupt, EOFError):
+                        break
+
+                    if isinstance(user_input, PromptWake):
+                        # Wakes are level-triggered: only mail still due counts.
+                        if kampung.state.due():
+                            _wake_cycle(kampung, console, run_turn)
+                        continue
+
+                    stripped = user_input.strip()
+                    if not stripped:
+                        continue
+                    if stripped.lower() in exit_commands:
+                        break
+
+                    from blueclaw.uploads import (
+                        UploadError,
+                        build_agent_input,
+                        parse_at_attachments,
                     )
 
-                prompt_text = cleaned_message
-                try:
-                    agent_input = build_agent_input(attachments, prompt_text)
-                except UploadError as exc:
-                    console.print(f"[yellow]could not attach:[/yellow] {exc}")
-                    turn_count -= 1
-                    continue
+                    cleaned_message, attachments, failed = parse_at_attachments(
+                        stripped
+                    )
+                    for att in attachments:
+                        console.print(
+                            f"[dim]attached:[/dim] {att.path} ({att.mime_type})"
+                        )
+                    for token, reason in failed:
+                        console.print(
+                            f"[yellow]could not attach[/yellow] {token}: {reason}"
+                        )
 
-                start_time = datetime.now(timezone.utc)
-                capture_path = next_capture_path(workspace.root, session_id)
-                with bus_for_turn(ctx.observer, capture_path, cid=session_id):
                     try:
-                        try:
-                            traces = workspace.list_traces(limit=50)
-
-                            def on_lessons_injected(stats: dict) -> None:
-                                b = getattr(ctx.observer, "bus", None)
-                                if b is not None:
-                                    b.emit({"type": "lesson.injected", **stats})
-
-                            lessons = build_lessons_block(
-                                cleaned_message,
-                                traces,
-                                on_injected=on_lessons_injected,
-                            )
-                            if lessons:
-                                prompt_text = f"{lessons}\n\n{cleaned_message}"
-                                agent_input = build_agent_input(
-                                    attachments, prompt_text
-                                )
-                        except Exception:
-                            pass
-
-                        result = ctx.agent(agent_input)
-                        end_time = datetime.now(timezone.utc)
-                        outcome = finalize(
-                            ctx,
-                            result,
-                            goal=stripped,
-                            source="terminal",
-                            conversation_id=session_id,
-                            start_time=start_time,
-                            end_time=end_time,
-                            config=config,
-                            capture_path=capture_path,
-                            workspace_root=workspace.root,
-                        )
-                        total_tool_calls += len(outcome.record.tools)
-                        elapsed = (end_time - start_time).total_seconds()
-
-                        try:
-                            write_turn_checkpoint(workspace, stripped, result.message)
-                        except Exception as e:
-                            logger.debug("Failed to write turn checkpoint: %s", e)
-
-                        print_run_summary(outcome, console=console, elapsed=elapsed)
-                        workspace.write_trace(outcome.trace)
-                        workspace.append_history(outcome.record)
-
-                        cm = getattr(ctx.observer, "conversation_manager", None)
-                        if cm is not None and hasattr(cm, "reset_metrics"):
-                            cm.reset_metrics()
-                        ctx.observer.reset()
-
-                        if updater and (turn_count >= 2 or total_tool_calls > 0):
-                            updater.trigger(ctx.agent)
-                    except Exception as exc:
-                        end_time = datetime.now(timezone.utc)
-                        console.print(f"[red]agent error:[/red] {exc}")
-                        finalize_error(
-                            ctx,
-                            exc,
-                            goal=stripped,
-                            source="terminal",
-                            conversation_id=session_id,
-                            start_time=start_time,
-                            end_time=end_time,
-                            config=config,
-                            capture_path=capture_path,
-                            workspace_root=workspace.root,
-                        )
-                        turn_count -= 1
+                        agent_input = build_agent_input(attachments, cleaned_message)
+                    except UploadError as exc:
+                        console.print(f"[yellow]could not attach:[/yellow] {exc}")
                         continue
-        except Exception as exc:
-            console.print(f"[red]session error:[/red] {exc}")
-        finally:
-            if updater and turn_count > 0 and (turn_count >= 2 or total_tool_calls > 0):
-                updater.wait()
+
+                    if kampung is not None:
+                        kampung.human_turn()
+                    run_turn(
+                        agent_input,
+                        wake=False,
+                        goal=stripped,
+                        lessons_goal=cleaned_message,
+                        attachments=attachments,
+                    )
+                    # Claude Code's Stop hook: one follow-up, never chained.
+                    if kampung is not None and kampung.mail_waiting():
+                        _wake_cycle(kampung, console, run_turn)
+            except Exception as exc:
+                console.print(f"[red]session error:[/red] {exc}")
+            finally:
+                if kampung is not None:
+                    kampung.stop()
+    finally:
+        if kampung is not None:
+            kampung.stop()  # idempotent; covers a failed runner_session
+        _restore_sighup(*sighup)
+        if updater and stats.turns > 0 and (stats.turns >= 2 or stats.tool_calls > 0):
+            updater.wait()
 
 
 def print_run_summary(

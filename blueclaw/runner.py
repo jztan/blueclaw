@@ -35,6 +35,7 @@ from blueclaw.session import (
     extract_text,
 )
 from blueclaw.tool_outputs import ToolOutputStore
+from blueclaw.tools import StdioSpec
 from blueclaw.workspace import Workspace
 
 logger = logging.getLogger(__name__)
@@ -167,6 +168,11 @@ class RunnerCtx:
     cleanup_errors: list[dict] = field(default_factory=list)
     _closed: bool = False
 
+    @property
+    def approval(self):
+        """The agent's ApprovalHooks, or None when not attached."""
+        return getattr(self.observer, "approval", None)
+
     def close(self) -> list[dict]:
         """Close MCP clients once and retain every cleanup failure."""
         if not self._closed:
@@ -292,6 +298,7 @@ def finalize(
     termination_reason: str | None = None,
     response_text: str | None = None,
     usage_complete: bool = True,
+    kampung_messages: list[dict] | None = None,
 ) -> RunOutcome:
     """Build trace + record from a completed agent run, optionally write capture.
 
@@ -328,6 +335,7 @@ def finalize(
         status, termination_reason, ctx.cleanup_errors
     )
     for item in (trace, record):
+        item.kampung_messages = kampung_messages
         item.status = status
         item.termination_reason = reason
         item.original_termination_reason = original_reason
@@ -381,6 +389,7 @@ def finalize_error(
     response_text: str = "",
     status: str = "error",
     termination_reason: str = "exception",
+    kampung_messages: list[dict] | None = None,
 ) -> RunOutcome:
     """Build a RunOutcome when the adapter caught the exception itself.
 
@@ -411,6 +420,8 @@ def finalize_error(
         original_reason=original_reason,
         usage_complete=False,
     )
+    trace.kampung_messages = kampung_messages
+    record.kampung_messages = kampung_messages
 
     if capture_path is not None and workspace_root is not None:
         # Symmetry with finalize: validate the relationship even though no
@@ -580,6 +591,7 @@ def runner_session(
     observer_console: Console | None = None,
     observer_quiet: bool = True,
     cancellation: CancellationControl | None = None,
+    extra_mcp: list[StdioSpec] | None = None,
 ) -> Iterator[RunnerCtx]:
     """The only sanctioned way to construct an agent in BlueClaw.
 
@@ -611,6 +623,7 @@ def runner_session(
         session_manager=session_manager,
         channel=channel,
         cancellation=cancellation,
+        extra_mcp=extra_mcp,
     )
     if callback_handler is not _UNSET:
         create_agent_kwargs["callback_handler"] = callback_handler

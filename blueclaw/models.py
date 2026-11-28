@@ -114,6 +114,15 @@ class SandboxConfig(BaseModel):
         return [_validate_extra_mount(m) for m in v]
 
 
+class KampungSettings(BaseModel):
+    """Kampung peer messaging settings (the `kampung:` block of blueclaw.yaml)."""
+
+    enabled: bool = False
+    command: str = "kampung-mcp adapter --agent other"
+    mailbox: str = "blueclaw-agent"
+    wake_turn_timeout_minutes: int = 20
+
+
 class SessionConfig(BaseModel):
     """Configuration for a blueclaw session."""
 
@@ -131,6 +140,7 @@ class SessionConfig(BaseModel):
     max_concurrent_runs: int = 4
     sandbox: SandboxConfig = SandboxConfig()
     bridges: dict = Field(default_factory=dict)
+    kampung: KampungSettings = KampungSettings()
 
     @field_validator("trace_retention_days")
     @classmethod
@@ -166,6 +176,7 @@ class RunRecord(BaseModel):
     termination_reason: str | None = None
     original_termination_reason: str | None = None
     usage_complete: bool = True
+    kampung_messages: list[dict] | None = None
 
     def to_jsonl(self) -> str:
         """Serialize to a single-line JSON string."""
@@ -318,6 +329,7 @@ class RunTrace(BaseModel):
     source: str = "terminal"  # "terminal" | "api" | "eval" | "telegram"
     conversation_id: str | None = None
     capture_path: str | None = None
+    kampung_messages: list[dict] | None = None
     # Relative to workspace.root, e.g. ".blueclaw/conversations/<cid>/turns/turn-005".
     # `None` is INTENTIONALLY AMBIGUOUS — covers both:
     #   - no capture written by design (e.g. HTTP request with no cid)

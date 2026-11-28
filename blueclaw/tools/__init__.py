@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
-from typing import Callable
+import shlex
+from pathlib import Path
+from typing import Callable, NamedTuple
 from urllib.parse import urlparse
 
 from blueclaw.models import SessionConfig
@@ -43,19 +45,35 @@ def get_tools(
     return tools
 
 
-def get_mcp_servers(config: SessionConfig) -> list:
-    """Return MCPClient instances for bundled MCP servers."""
+class StdioSpec(NamedTuple):
+    """A host-supplied stdio MCP server: argv, working directory, extra env."""
+
+    command: list[str]
+    cwd: Path | None = None
+    env: dict[str, str] = {}
+
+
+def get_mcp_servers(
+    config: SessionConfig, extra: list[StdioSpec] | None = None
+) -> list:
+    """Return MCPClient instances for bundled, configured and host MCP servers."""
     from strands.tools.mcp import MCPClient
     from mcp.client.sse import sse_client
     from mcp.client.stdio import StdioServerParameters, stdio_client
 
-    def stdio_params(command: str) -> StdioServerParameters:
+    def stdio_params(
+        command: str,
+        args: list[str] | None = None,
+        cwd: Path | None = None,
+        extra_env: dict[str, str] | None = None,
+    ) -> StdioServerParameters:
         env = dict(os.environ)
         env["FASTMCP_SHOW_SERVER_BANNER"] = "false"
         env["FASTMCP_CHECK_FOR_UPDATES"] = "off"
         env["FASTMCP_LOG_LEVEL"] = "WARNING"
         env["FASTMCP_ENABLE_RICH_LOGGING"] = "false"
-        return StdioServerParameters(command=command, args=[], env=env)
+        env.update(extra_env or {})
+        return StdioServerParameters(command=command, args=args or [], env=env, cwd=cwd)
 
     servers = []
     if "pdf" in config.tools:
@@ -68,7 +86,16 @@ def get_mcp_servers(config: SessionConfig) -> list:
             if parsed.scheme in {"http", "https"}:
                 servers.append(MCPClient(lambda u=target: sse_client(u)))
             else:
+                argv = shlex.split(target)
                 servers.append(
-                    MCPClient(lambda cmd=target: stdio_client(stdio_params(cmd)))
+                    MCPClient(lambda a=argv: stdio_client(stdio_params(a[0], a[1:])))
                 )
+    for spec in extra or []:
+        servers.append(
+            MCPClient(
+                lambda s=spec: stdio_client(
+                    stdio_params(s.command[0], s.command[1:], s.cwd, s.env)
+                )
+            )
+        )
     return servers

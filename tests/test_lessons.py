@@ -185,3 +185,10 @@ class TestBuildLessonsBlock:
         assert block is not None
         assert block.startswith("## Trace Lessons")
         assert "\n- " in block
+
+
+def test_wake_goal_prefix_does_not_affect_similarity():
+    from blueclaw.lessons import goal_similarity
+
+    wake = "kampung laptop/api#3f msg_0195f3a1: fix the flaky test"
+    assert goal_similarity(wake, "fix the flaky test") == 1.0

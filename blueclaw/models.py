@@ -129,6 +129,9 @@ class SessionConfig(BaseModel):
     provider: str = "anthropic"
     model_id: str = "claude-sonnet-4-6"
     max_tokens: int = 4096
+    # Anthropic only: send top-level cache_control so the API caches the
+    # prompt prefix (system prompt, tools, history) between model calls.
+    prompt_cache: bool = False
     workspace_path: Path = Path.home() / "blueclaw" / "workspace"
     allowlist_domains: list[str] = []
     tools: list[str] = ["web", "shell", "pdf"]

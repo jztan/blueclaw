@@ -1,0 +1,19 @@
+# Job-benchmark variant "cache": b0 plus Anthropic prompt caching.
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+  prompt_cache: true
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+context:
+  strategy: hybrid
+  mask_after: 2
+  summarize_after: 2
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

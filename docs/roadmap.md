@@ -2,19 +2,15 @@
 
 Upcoming work only. Released changes belong in [CHANGELOG.md](../CHANGELOG.md). Remove completed milestones from this roadmap when they ship.
 
-**Next:** v3.1 — Reliable Execution and Feedback. Version labels are planning targets, not release declarations or ship dates.
-
-## v3.1 — Reliable Execution and Feedback (planned)
-
-Remaining work: keep the playground's scroll position stable during streaming, show live model/tool activity, and display capture paths in the trace CLI. Cancellation with partial captures, recoverable large tool outputs, and task-continuation summaries are implemented under [Unreleased](../CHANGELOG.md#unreleased).
+**Next:** v3.2 (Context Efficiency and Transcript Readability). Version labels are planning targets, not release declarations or ship dates.
 
 ## v3.2 — Context Efficiency and Transcript Readability (planned)
 
-Keep tool-heavy conversations manageable by budgeting combined tool output while retaining access to full results, bounding repeated summarization failures, and folding successful tool sequences into expandable activity summaries. Validate that context savings preserve task success before enabling new limits by default.
+First, finish the execution feedback left over from v3.1: keep the playground's scroll position stable during streaming, show live model/tool activity, and display capture paths in the trace CLI. Then keep tool-heavy conversations manageable by budgeting combined tool output while retaining access to full results, bounding repeated summarization failures, and folding successful tool sequences into expandable activity summaries. Validate that context savings preserve task success before enabling new limits by default.
 
 ## v3.3 — Queued Follow-ups (tentative)
 
-Let users queue, edit, and remove follow-up messages while a run is active. Messages execute in conversation order, with clear behavior when a run stops or fails and when the user changes conversations. This milestone follows the cancellation and activity improvements in v3.1.
+Let users queue, edit, and remove follow-up messages while a run is active. Messages execute in conversation order, with clear behavior when a run stops or fails and when the user changes conversations. This milestone follows the cancellation work in v3.1 and the activity improvements in v3.2.
 
 ---
 

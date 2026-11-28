@@ -13,6 +13,15 @@ Opt-in container isolation for the entire blueclaw agent process. Off by default
 - macOS bind-mount performance is noticeable for write-heavy workloads.
 - `blueclaw test` runs each case in a fresh container; ~1–2s cold-start per case.
 
+## What the default (in-process) mode does not confine
+
+Without Docker, BlueClaw enforces the workspace in the application:
+
+- File tools resolve every path inside the workspace root and refuse anything outside it, including symlinks that escape.
+- The shell tool runs commands with the workspace as the working directory, blocks a deny-list of destructive commands (`rm -rf /`, `sudo`, `dd`, `mkfs`, ...) and blocks access to BlueClaw's own files. It does **not** check paths: `cat /etc/hosts` or `ls ~/.ssh` run as your user and can read anything your user can.
+
+If the agent may run commands you didn't write, or act on messages from other agents, use `sandbox.mode: docker`: only the container gives a real boundary.
+
 ## Quick start
 
 ```bash

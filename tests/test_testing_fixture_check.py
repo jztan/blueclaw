@@ -94,3 +94,35 @@ def test_validate_warns_on_missing_fixture(tmp_path):
     p = tmp_path / "jobs.yaml"
     p.write_text("tests:\n  - goal: g\n    fixture: nope\n")
     assert any("fixture is not a directory" in w for w in validate_spec(load_spec(p)))
+
+
+@patch("blueclaw.runner.run_turn")
+def test_capture_lives_in_workspace_then_is_copied_to_artifacts(
+    mock_rt, tmp_path, sample_config
+):
+    # The tool-output store only accepts captures at
+    # <workspace>/.blueclaw/conversations/<id>/turns/turn-NNN, so an eval that
+    # captured straight into ~/blueclaw/test-runs lost recoverable outputs.
+    seen = {}
+
+    def run(config, workspace, *a, capture_path=None, **k):
+        seen["capture"] = capture_path
+        capture_path.mkdir(parents=True, exist_ok=True)
+        (capture_path / "events.jsonl").write_text("{}\n")
+        (capture_path / "tool-outputs").mkdir()
+        (capture_path / "tool-outputs" / "out.txt").write_text("big")
+        return _make_mock_run_outcome()
+
+    mock_rt.side_effect = run
+    ws, inv = tmp_path / "ws", tmp_path / "inv"
+    result = _run_single(
+        TestCase(goal="g"), sample_config, ws, None, invocation_dir=inv
+    )
+    rel = seen["capture"].resolve().relative_to(ws.resolve())
+    assert rel.parts[:2] == (".blueclaw", "conversations")
+    assert rel.parts[3:] == ("turns", "turn-001")
+    run_dir = inv / "case-000" / "run-000"
+    assert result.artifacts_path == str(run_dir)
+    assert (run_dir / "events.jsonl").exists()
+    assert (run_dir / "tool-outputs" / "out.txt").read_text() == "big"
+    assert (run_dir / "result.json").exists()

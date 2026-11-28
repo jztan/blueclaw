@@ -339,9 +339,18 @@ def _run_single(
     workspace = Workspace(workspace_path)
     if case.fixture:
         shutil.copytree(case.fixture, workspace.root, dirs_exist_ok=True)
-    capture_path = (
+    artifacts_dir = (
         invocation_dir / f"case-{case_idx:03d}" / f"run-{run_idx:03d}"
         if invocation_dir is not None
+        else None
+    )
+    # Capture inside the run's workspace, in the layout the REPL uses, so
+    # oversized tool outputs are saved and readable back exactly as in
+    # production (ToolOutputStore only accepts that layout). The capture is
+    # copied to artifacts_dir after the run, since the workspace is temporary.
+    capture_path = (
+        workspace.root / ".blueclaw" / "conversations" / "eval" / "turns" / "turn-001"
+        if artifacts_dir is not None
         else None
     )
     start = time.time()
@@ -356,6 +365,18 @@ def _run_single(
         capture_path=capture_path,
     )
     elapsed = time.time() - start
+    if capture_path is not None and capture_path.is_dir():
+        try:
+            shutil.copytree(capture_path, artifacts_dir, dirs_exist_ok=True)
+        except OSError as e:
+            capture_failures.append(
+                {
+                    "case_idx": case_idx,
+                    "run_idx": run_idx,
+                    "stage": "copy",
+                    "reason": str(e),
+                }
+            )
 
     # Translate runner-emitted capture errors into the invocation.json shape.
     for entry in outcome.capture_errors:
@@ -368,7 +389,7 @@ def _run_single(
             }
         )
 
-    artifacts_path = str(capture_path) if capture_path is not None else None
+    artifacts_path = str(artifacts_dir) if artifacts_dir is not None else None
 
     if outcome.error is not None:
         test_result = TestResult(
@@ -383,7 +404,7 @@ def _run_single(
             error=str(outcome.error),
             artifacts_path=artifacts_path,
         )
-        _write_run_result(workspace_path, test_result, capture_path)
+        _write_run_result(workspace_path, test_result, artifacts_dir)
         return test_result
 
     # Happy path — translate the outcome into a TestResult, run assertions.
@@ -419,7 +440,7 @@ def _run_single(
         artifacts_path=artifacts_path,
         tokens=outcome.record.tokens,
     )
-    _write_run_result(workspace_path, test_result, capture_path)
+    _write_run_result(workspace_path, test_result, artifacts_dir)
     return test_result
 
 

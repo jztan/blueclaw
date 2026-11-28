@@ -129,6 +129,8 @@ class SessionConfig(BaseModel):
     provider: str = "anthropic"
     model_id: str = "claude-sonnet-4-6"
     max_tokens: int = 4096
+    # Tool calls allowed in one turn before it is stopped (None = unlimited).
+    max_tool_calls: int | None = 150
     workspace_path: Path = Path.home() / "blueclaw" / "workspace"
     allowlist_domains: list[str] = []
     tools: list[str] = ["web", "shell", "pdf"]

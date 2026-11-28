@@ -5,6 +5,9 @@ All notable changes to blueclaw will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- `model.prompt_cache: true` (Anthropic) turns on prompt caching: each
+  request carries top-level `cache_control`, so the API reuses the cached
+  prompt prefix (system prompt, tools, history) between model calls.
 - `blueclaw test` cases can set `fixture:` (a directory copied into each run's
   workspace first) and `check:` (a shell command run in the workspace
   afterwards; exit 0 passes). Each run's `result.json`, now with token
@@ -13,6 +16,8 @@ All notable changes to blueclaw will be documented in this file.
   running turn always keeps visible when masking (default 10, as before).
 
 ### Fixed
+- Anthropic prompt-cache reads and writes now reach traces, token totals and
+  cost. Strands' Anthropic provider dropped them from the usage it reports.
 - `blueclaw test` runs now save oversized tool outputs where the agent can
   read them back, as the REPL does. The eval capture sat outside the
   workspace layout the output store accepts, so those outputs were only cut

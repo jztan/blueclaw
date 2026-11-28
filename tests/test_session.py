@@ -175,11 +175,8 @@ class TestParseModelOverride:
 
 class TestBuildModel:
     def test_build_model_anthropic(self):
-        import strands.models as _sm
-
-        mock_cls = MagicMock()
         with patch.dict("os.environ", {"ANTHROPIC_API_KEY": "test-key"}, clear=False):
-            with patch.dict(_sm.__dict__, {"AnthropicModel": mock_cls}):
+            with patch("blueclaw.anthropic_model.BlueclawAnthropicModel") as mock_cls:
                 cfg = SessionConfig(provider="anthropic", model_id="claude-sonnet-4-6")
                 build_model(cfg)
                 mock_cls.assert_called_once_with(

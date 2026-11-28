@@ -26,11 +26,12 @@ ADDRESS = "[kampung] reachable as kmac/blueclaw-agent#3f"
 NUDGE = (
     "2 Kampung message(s) waiting. Call the kampung inbox tool with no arguments"
     " to read them, then answer each one that asks something with the kampung"
-    " send tool, reply_to set to its id."
+    " send tool, reply_to set to its id and mode tell."
 )
 RETRY = (
     "You have 2 unread Kampung message(s). Call the kampung inbox tool now with"
-    " no arguments, then answer each ask with send and reply_to set to its id."
+    " no arguments, then answer each ask with send, reply_to set to its id and"
+    " mode tell."
 )
 
 

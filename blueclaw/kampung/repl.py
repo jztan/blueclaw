@@ -25,11 +25,12 @@ logger = logging.getLogger(__name__)
 _NUDGE = (
     "{n} Kampung message(s) waiting. Call the kampung inbox tool with no arguments"
     " to read them, then answer each one that asks something with the kampung"
-    " send tool, reply_to set to its id."
+    " send tool, reply_to set to its id and mode tell."
 )
 _RETRY_NUDGE = (
     "You have {n} unread Kampung message(s). Call the kampung inbox tool now with"
-    " no arguments, then answer each ask with send and reply_to set to its id."
+    " no arguments, then answer each ask with send, reply_to set to its id and"
+    " mode tell."
 )
 _NOT_READ = "[kampung] mail not read after a retry; it stays in the inbox"
 _READ_FAILED = "[kampung] mail read but the turn failed"

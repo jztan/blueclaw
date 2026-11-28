@@ -122,6 +122,13 @@ class TestLoadConfig:
         cfg_file.write_text("context:\n  strategy: mask\n")
         assert load_config(cfg_file).context_turn_keep == 10
 
+    def test_model_max_tokens_from_yaml(self, tmp_path):
+        cfg_file = tmp_path / "blueclaw.yaml"
+        cfg_file.write_text("model:\n  model_id: m\n  max_tokens: 16000\n")
+        assert load_config(cfg_file).max_tokens == 16000
+        cfg_file.write_text("model:\n  model_id: m\n")
+        assert load_config(cfg_file).max_tokens == 4096
+
     def test_context_defaults_without_yaml_section(self, tmp_path):
         cfg_file = tmp_path / "blueclaw.yaml"
         cfg_file.write_text("tools: [web]\n")

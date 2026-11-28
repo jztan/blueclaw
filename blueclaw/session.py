@@ -196,6 +196,8 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
         kwargs["provider"] = config_data["provider"]
     if "model_id" in model_section:
         kwargs["model_id"] = model_section["model_id"]
+    if "max_tokens" in model_section:
+        kwargs["max_tokens"] = int(model_section["max_tokens"])
     elif "model_id" in config_data:
         kwargs["model_id"] = config_data["model_id"]
     if "tools" in config_data:

@@ -26,8 +26,8 @@ OllamaModel = None
 LiteLLMModel = None
 
 from blueclaw.lessons import build_lessons_block
-from blueclaw.observer import invocation_usage
-from blueclaw.models import RunRecord, RunTrace, SessionConfig, calculate_cost
+from blueclaw.observer import invocation_call_usages, invocation_usage
+from blueclaw.models import RunRecord, RunTrace, SessionConfig, turn_cost
 from blueclaw.tools import StdioSpec, get_tools, get_mcp_servers
 from blueclaw.workspace import Workspace
 from blueclaw.approval import ApprovalHooks
@@ -471,19 +471,9 @@ def build_trace_and_record(
     Pure function — no side effects.
     """
     usage = invocation_usage(result.metrics)
-    input_tokens = usage.get("inputTokens", 0)
-    output_tokens = usage.get("outputTokens", 0)
     total_tokens = usage.get("totalTokens", 0)
-    cache_read_tokens = usage.get("cacheReadInputTokens", 0)
-    cache_write_tokens = usage.get("cacheWriteInputTokens", 0)
 
-    cost = calculate_cost(
-        config.model_id,
-        input_tokens,
-        output_tokens,
-        cache_read_tokens,
-        cache_write_tokens,
-    )
+    cost = turn_cost(config.model_id, invocation_call_usages(result.metrics))
 
     context_masked_chars = None
     context_strategy_val = None

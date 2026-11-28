@@ -13,6 +13,12 @@ All notable changes to blueclaw will be documented in this file.
   it was answering and disown its own correct reply.
 - Traces from long-lived sessions (terminal, HTTP, Kampung) now record the
   tokens and cost of that turn only, instead of the running session total.
+- Cost is now reported for current Claude models (Haiku 5.5, Sonnet 5 and
+  5.5, Opus 4.7, 4.8, 5 and 5.5, Fable 5 to 5.2); it was `None` for any model
+  missing from the pricing table. Corrected the Haiku 4.5 ($1 / $5) and
+  Opus 4.6 ($5 / $25) list prices and the cache-read rates for Opus 5.5,
+  Sonnet 5.5 and Fable 5.1 / 5.2. Cost is now priced per model call, so the
+  Haiku 5.5 long-prompt rate (prompts over 100K tokens) applies correctly.
 
 ## [3.1.0] - 2026-11-28
 

@@ -270,22 +270,52 @@ class UploadResponse(BaseModel):
 
 
 # Date the pricing table was last reviewed against provider list prices.
-# Bump this when you edit MODEL_PRICING_PER_M. Stale > ~6 months → re-check.
-PRICING_UPDATED = "2026-05-10"
+# Bump this when you edit the pricing tables. Stale > ~6 months → re-check.
+PRICING_UPDATED = "2026-11-28"
 
 # Anthropic prompt-caching multipliers, applied to the base input rate.
-# Cache reads get a 90% discount; 5-minute TTL cache writes pay a 25% premium.
+# Cache reads are 0.1x on most models (CACHE_READ_MULTIPLIER lists the
+# exceptions); 5-minute TTL cache writes pay a 25% premium. Strands reports
+# one cache-write count with no TTL split, so 1-hour writes (2x) are not
+# modelled.
 CACHE_READ_RATE = 0.1
 CACHE_WRITE_RATE = 1.25
 
-# Pricing per 1M tokens — matches Anthropic's published pricing page 1:1.
+# Pricing per 1M tokens, matching Anthropic's published pricing page 1:1.
 # {model_id: (input_per_1M, output_per_1M)}
 MODEL_PRICING_PER_M: dict[str, tuple[float, float]] = {
+    "claude-fable-5-2": (8.0, 40.0),
+    "claude-fable-5-1": (10.0, 50.0),
+    "claude-fable-5": (10.0, 50.0),
+    "claude-opus-5-5": (4.0, 20.0),
+    "claude-opus-5": (5.0, 25.0),
+    "claude-opus-4-8": (5.0, 25.0),
+    "claude-opus-4-7": (5.0, 25.0),
+    "claude-opus-4-6": (5.0, 25.0),
+    "claude-opus-4-1-20250620": (15.0, 75.0),
+    "claude-sonnet-5-5": (2.0, 10.0),
+    "claude-sonnet-5": (2.0, 10.0),
     "claude-sonnet-4-6": (3.0, 15.0),
     "claude-sonnet-4-20250514": (3.0, 15.0),
-    "claude-opus-4-6": (15.0, 75.0),
-    "claude-opus-4-1-20250620": (15.0, 75.0),
-    "claude-haiku-4-5-20251001": (0.80, 4.0),
+    "claude-haiku-5-5": (0.10, 0.50),
+    "claude-haiku-4-5": (1.0, 5.0),
+    "claude-haiku-4-5-20251001": (1.0, 5.0),
+}
+
+# Models whose cache-read price is not CACHE_READ_RATE x input.
+CACHE_READ_MULTIPLIER: dict[str, float] = {
+    "claude-fable-5-2": 0.025,
+    "claude-fable-5-1": 0.025,
+    "claude-opus-5-5": 0.05,
+    "claude-sonnet-5-5": 0.05,
+}
+
+# Models priced by prompt length, per request. A request whose prompt
+# (input + cache read + cache write) is over the threshold pays these
+# rates for all of its tokens. {model_id: (threshold, input_per_1M,
+# output_per_1M)}
+LONG_PROMPT_PRICING: dict[str, tuple[int, float, float]] = {
+    "claude-haiku-5-5": (100_000, 0.50, 2.50),
 }
 
 # Backward-compatible alias for callers that imported the old name.
@@ -352,23 +382,46 @@ def calculate_cost(
     cache_read_tokens: int = 0,
     cache_write_tokens: int = 0,
 ) -> float | None:
-    """Calculate cost from token counts. Returns None if model not in pricing table.
+    """Cost of one model request. Returns None if model not in pricing table.
 
     cache_read_tokens / cache_write_tokens are Anthropic prompt-caching counts;
     pass 0 (default) for providers that don't expose them. Anthropic reports
     cached tokens *separately* from input_tokens, so adding the cache columns
-    does not double-count.
+    does not double-count. Long-prompt tiers are per request: call this once
+    per model call (see turn_cost), not on a turn's summed usage.
     """
     pricing = MODEL_PRICING_PER_M.get(model_id)
     if pricing is None:
         return None
     input_rate, output_rate = pricing
+    tier = LONG_PROMPT_PRICING.get(model_id)
+    if tier is not None:
+        threshold, long_input, long_output = tier
+        if input_tokens + cache_read_tokens + cache_write_tokens > threshold:
+            input_rate, output_rate = long_input, long_output
+    cache_read_rate = CACHE_READ_MULTIPLIER.get(model_id, CACHE_READ_RATE)
     return (
         input_tokens * input_rate
         + output_tokens * output_rate
-        + cache_read_tokens * input_rate * CACHE_READ_RATE
+        + cache_read_tokens * input_rate * cache_read_rate
         + cache_write_tokens * input_rate * CACHE_WRITE_RATE
     ) / 1_000_000
+
+
+def turn_cost(model_id: str, call_usages: list[dict]) -> float | None:
+    """Sum of calculate_cost over each model call's Strands usage dict."""
+    if model_id not in MODEL_PRICING_PER_M:
+        return None
+    total = 0.0
+    for usage in call_usages:
+        total += calculate_cost(
+            model_id,
+            usage.get("inputTokens", 0),
+            usage.get("outputTokens", 0),
+            usage.get("cacheReadInputTokens", 0),
+            usage.get("cacheWriteInputTokens", 0),
+        )
+    return total
 
 
 FAILURE_PATTERNS: list[tuple[str, list[str]]] = [

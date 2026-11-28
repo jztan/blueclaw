@@ -189,13 +189,25 @@ Cost is computed from token usage against a static pricing table in `blueclaw/mo
 
 | `model_id` | Input $/1M | Output $/1M |
 |---|---|---|
+| `claude-fable-5-2` | 8.00 | 40.00 |
+| `claude-fable-5-1` | 10.00 | 50.00 |
+| `claude-fable-5` | 10.00 | 50.00 |
+| `claude-opus-5-5` | 4.00 | 20.00 |
+| `claude-opus-5` | 5.00 | 25.00 |
+| `claude-opus-4-8` | 5.00 | 25.00 |
+| `claude-opus-4-7` | 5.00 | 25.00 |
+| `claude-opus-4-6` | 5.00 | 25.00 |
+| `claude-opus-4-1-20250620` | 15.00 | 75.00 |
+| `claude-sonnet-5-5` | 2.00 | 10.00 |
+| `claude-sonnet-5` | 2.00 | 10.00 |
 | `claude-sonnet-4-6` | 3.00 | 15.00 |
 | `claude-sonnet-4-20250514` | 3.00 | 15.00 |
-| `claude-opus-4-6` | 15.00 | 75.00 |
-| `claude-opus-4-1-20250620` | 15.00 | 75.00 |
-| `claude-haiku-4-5-20251001` | 0.80 | 4.00 |
+| `claude-haiku-5-5` | 0.10 (0.50 over 100K) | 0.50 (2.50 over 100K) |
+| `claude-haiku-4-5`, `claude-haiku-4-5-20251001` | 1.00 | 5.00 |
 
-**Prompt caching.** When Strands surfaces `cacheReadInputTokens` / `cacheWriteInputTokens` (Anthropic prompt caching), those tokens are billed at `0.1×` (read) and `1.25×` (5-minute TTL write) of the base input rate, matching Anthropic's published multipliers. Cached tokens are reported *separately* from `inputTokens`, so they aren't double-counted.
+**Prompt caching.** When Strands surfaces `cacheReadInputTokens` / `cacheWriteInputTokens` (Anthropic prompt caching), cache writes are billed at `1.25×` the base input rate (5-minute TTL) and cache reads at `0.1×`, except Opus 5.5 and Sonnet 5.5 (`0.05×`) and Fable 5.1 / 5.2 (`0.025×`), per `CACHE_READ_MULTIPLIER`. Cached tokens are reported *separately* from `inputTokens`, so they aren't double-counted.
+
+**Per-call pricing.** Cost is summed per model call (Strands' per-cycle usage), not from the turn total, because some prices depend on the size of one request: a Claude Haiku 5.5 request whose prompt (input plus cache reads and writes) is over 100,000 tokens pays the higher rates for all its tokens (`LONG_PROMPT_PRICING`).
 
 Models not in the table report `cost: null` in traces, history, and the API response. Tokens are still counted. To track cost for a new Claude model or a non-Anthropic model, add an entry to `MODEL_PRICING_PER_M` and bump `PRICING_UPDATED`.
 

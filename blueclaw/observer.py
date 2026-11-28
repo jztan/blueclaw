@@ -117,6 +117,9 @@ class ObserverHooks(HookProvider):
         self.tools_called: list[str] = []
         self.trace_steps: list[TraceStep] = []
         self._step_starts: dict[str, tuple[float, int, dict]] = {}
+        # Start of the model call in flight (time.monotonic()); model calls
+        # within one agent are sequential.
+        self._model_t0: float | None = None
         self.mcp_clients: list = []  # Track MCP clients for cleanup
         self.kampung = None  # TurnRecorder, set by the REPL when Kampung is on
 
@@ -314,6 +317,7 @@ class ObserverHooks(HookProvider):
 
     def before_model(self, event: BeforeModelCallEvent) -> None:
         """Emit model.before event with agent context snapshot."""
+        self._model_t0 = time.monotonic()
         if self.bus is None:
             return
         try:
@@ -357,6 +361,7 @@ class ObserverHooks(HookProvider):
 
     def after_model(self, event: AfterModelCallEvent) -> None:
         """Emit model.after event with usage and timing metrics."""
+        t0, self._model_t0 = self._model_t0, None
         if self.bus is None:
             return
         try:
@@ -384,6 +389,10 @@ class ObserverHooks(HookProvider):
                     duration_ms = int(metrics.get("latencyMs", 0) or 0)
                 except (AttributeError, TypeError, KeyError):
                     pass
+            # Strands' Anthropic provider reports latencyMs 0 (unimplemented),
+            # so time the call here when the provider gives nothing.
+            if duration_ms == 0 and t0 is not None:
+                duration_ms = int((time.monotonic() - t0) * 1000)
 
             self.bus.emit(
                 {

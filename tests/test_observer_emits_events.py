@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -237,3 +238,52 @@ def test_observer_model_hooks_no_op_without_bus(tmp_path: Path) -> None:
     obs.before_model(before_ev)
     obs.after_model(after_ev)
     obs.on_message_added(message_ev)
+
+
+def _model_after_events(tmp_path: Path, latency_ms: int, sleep_s: float = 0.0):
+    bus = EventBus(tmp_path / "events.jsonl")
+    obs = ObserverHooks(console=Console(file=StringIO()), quiet=True)
+    obs.bus = bus
+    agent = _fake_agent()
+    obs.before_model(
+        SimpleNamespace(agent=agent, invocation_state={}, projected_input_tokens=None)
+    )
+    time.sleep(sleep_s)
+    obs.after_model(
+        SimpleNamespace(
+            agent=agent,
+            invocation_state={},
+            stop_response=_fake_stop_response(latency_ms=latency_ms),
+            exception=None,
+        )
+    )
+    bus.close()
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "events.jsonl").read_text().splitlines()
+    ]
+    return [e for e in events if e["type"] == "model.after"]
+
+
+def test_model_duration_is_measured_when_provider_reports_zero(tmp_path: Path):
+    # Strands' Anthropic provider always reports latencyMs 0 (a TODO in
+    # strands/models/anthropic.py), so every model.after said 0 ms.
+    (ma,) = _model_after_events(tmp_path, latency_ms=0, sleep_s=0.05)
+    assert 40 <= ma["duration_ms"] < 2000
+
+
+def test_model_duration_without_before_stays_zero(tmp_path: Path):
+    bus = EventBus(tmp_path / "events.jsonl")
+    obs = ObserverHooks(console=Console(file=StringIO()), quiet=True)
+    obs.bus = bus
+    obs.after_model(
+        SimpleNamespace(
+            agent=_fake_agent(),
+            invocation_state={},
+            stop_response=_fake_stop_response(latency_ms=0),
+            exception=None,
+        )
+    )
+    bus.close()
+    line = (tmp_path / "events.jsonl").read_text().splitlines()[-1]
+    assert json.loads(line)["duration_ms"] == 0

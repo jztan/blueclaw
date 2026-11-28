@@ -22,6 +22,10 @@ All notable changes to blueclaw will be documented in this file.
 - Stopping the interactive session with `kill` (SIGTERM) now ends its Kampung
   session, as `/exit` and a hangup already did. Before, the old session stayed
   listed on Kampung after a restart.
+- `model.after` events in `events.jsonl` now carry the model call's real
+  duration. Strands' Anthropic provider always reports a latency of 0, so
+  every call showed `duration_ms: 0`; BlueClaw now times the call itself when
+  the provider gives no figure.
 
 ## [3.1.0] - 2026-11-28
 

@@ -708,3 +708,37 @@ def test_step_index_restarts_after_reset():
     obs.before_tool(b2)
     obs.after_tool(a2)
     assert [s.index for s in obs.trace_steps] == [1]
+
+
+def test_tool_budget_stops_the_turn():
+    # Strands' event loop recurses per model call; a looping agent (318 model
+    # calls in one job-benchmark run) crashed with RecursionError after
+    # burning ~1M tokens. The budget stops the turn cleanly instead.
+    obs = ObserverHooks(console=Console(file=StringIO()), quiet=True, max_tool_calls=3)
+    events = []
+    for i in range(4):
+        b, a = _tool_events(f"t{i}")
+        obs.before_tool(b)
+        events.append(b)
+        if not b.cancel_tool:
+            obs.after_tool(a)
+    assert [bool(e.cancel_tool) for e in events] == [False, False, False, True]
+    assert "Tool call limit reached (3)" in events[3].cancel_tool
+    assert events[3].invocation_state["request_state"]["stop_event_loop"] is True
+
+
+def test_tool_budget_resets_per_turn_and_none_means_unlimited():
+    obs = ObserverHooks(console=Console(file=StringIO()), quiet=True, max_tool_calls=1)
+    b, a = _tool_events("t0")
+    obs.before_tool(b)
+    obs.after_tool(a)
+    obs.reset()
+    b, _ = _tool_events("t1")
+    obs.before_tool(b)
+    assert not b.cancel_tool
+    unlimited = ObserverHooks(console=Console(file=StringIO()), quiet=True)
+    for i in range(300):
+        b, a = _tool_events(f"u{i}")
+        unlimited.before_tool(b)
+        assert not b.cancel_tool
+        unlimited.after_tool(a)

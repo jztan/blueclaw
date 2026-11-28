@@ -610,6 +610,7 @@ def runner_session(
         quiet=observer_quiet,
         cancellation=cancellation,
         output_store=ToolOutputStore(workspace.root),
+        max_tool_calls=config.max_tool_calls,
     )
 
     create_agent_kwargs = dict(

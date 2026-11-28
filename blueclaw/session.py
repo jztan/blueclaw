@@ -204,6 +204,8 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
         kwargs["model_id"] = config_data["model_id"]
     if "tools" in config_data:
         kwargs["tools"] = config_data["tools"]
+    if "max_tool_calls" in config_data:
+        kwargs["max_tool_calls"] = config_data["max_tool_calls"]
     if "allowlist_domains" in config_data:
         kwargs["allowlist_domains"] = config_data["allowlist_domains"]
     if "workspace" in config_data and "path" in config_data["workspace"]:

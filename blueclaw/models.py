@@ -132,6 +132,8 @@ class SessionConfig(BaseModel):
     # Anthropic only: send top-level cache_control so the API caches the
     # prompt prefix (system prompt, tools, history) between model calls.
     prompt_cache: bool = False
+    # Tool calls allowed in one turn before it is stopped (None = unlimited).
+    max_tool_calls: int | None = 150
     workspace_path: Path = Path.home() / "blueclaw" / "workspace"
     allowlist_domains: list[str] = []
     tools: list[str] = ["web", "shell", "pdf"]

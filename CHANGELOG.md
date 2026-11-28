@@ -12,6 +12,9 @@ All notable changes to blueclaw will be documented in this file.
   prompt prefix (system prompt, tools, history) between model calls.
 - `model.max_tokens` in `blueclaw.yaml` sets the output token cap (default
   4096, unchanged).
+- A turn now stops after 150 tool calls (`max_tool_calls` in `blueclaw.yaml`,
+  `null` for no limit). A looping agent used to run until Strands' event loop
+  hit Python's recursion limit, after a few hundred calls and ~1M tokens.
 - `blueclaw test` cases can set `fixture:` (a directory copied into each run's
   workspace first) and `check:` (a shell command run in the workspace
   afterwards; exit 0 passes). Each run's `result.json`, now with token

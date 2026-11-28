@@ -19,6 +19,9 @@ All notable changes to blueclaw will be documented in this file.
   Opus 4.6 ($5 / $25) list prices and the cache-read rates for Opus 5.5,
   Sonnet 5.5 and Fable 5.1 / 5.2. Cost is now priced per model call, so the
   Haiku 5.5 long-prompt rate (prompts over 100K tokens) applies correctly.
+- Stopping the interactive session with `kill` (SIGTERM) now ends its Kampung
+  session, as `/exit` and a hangup already did. Before, the old session stayed
+  listed on Kampung after a restart.
 
 ## [3.1.0] - 2026-11-28
 

@@ -13,6 +13,8 @@ All notable changes to blueclaw will be documented in this file.
   it was answering and disown its own correct reply.
 - Traces from long-lived sessions (terminal, HTTP, Kampung) now record the
   tokens and cost of that turn only, instead of the running session total.
+- Trace steps from tools that run in parallel (several tool calls in one
+  model response) now get distinct step numbers; they all shared one before.
 
 ## [3.1.0] - 2026-11-28
 

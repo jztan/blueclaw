@@ -665,3 +665,46 @@ class TestKampungRecorderHook:
         obs.before_tool(mock_before_event)
         obs.after_tool(mock_after_event)
         assert mock_after_event.result["content"] == [{"text": "output"}]
+
+
+def _tool_events(tool_id, name="shell"):
+    use = {"name": name, "input": {}, "toolUseId": tool_id}
+    before = Mock(tool_use=use, selected_tool=None, cancel_tool=False)
+    before.invocation_state = {"request_state": {}}
+    after = Mock(tool_use=use, selected_tool=None, exception=None)
+    after.result = {
+        "toolUseId": tool_id,
+        "status": "success",
+        "content": [{"text": "ok"}],
+    }
+    return before, after
+
+
+def test_parallel_tools_get_distinct_step_indexes():
+    # Two tools from one model response both start before either finishes
+    # (Strands' concurrent executor); they used to share index 1.
+    obs = ObserverHooks(console=Console(file=StringIO()), quiet=True)
+    b1, a1 = _tool_events("t1")
+    b2, a2 = _tool_events("t2")
+    b3, a3 = _tool_events("t3")
+    obs.before_tool(b1)
+    obs.before_tool(b2)
+    obs.after_tool(a2)
+    obs.after_tool(a1)
+    obs.before_tool(b3)
+    obs.after_tool(a3)
+    assert sorted(s.index for s in obs.trace_steps) == [1, 2, 3]
+    by_id = {s.index for s in obs.trace_steps}
+    assert len(by_id) == 3
+
+
+def test_step_index_restarts_after_reset():
+    obs = ObserverHooks(console=Console(file=StringIO()), quiet=True)
+    b1, a1 = _tool_events("t1")
+    obs.before_tool(b1)
+    obs.after_tool(a1)
+    obs.reset()
+    b2, a2 = _tool_events("t2")
+    obs.before_tool(b2)
+    obs.after_tool(a2)
+    assert [s.index for s in obs.trace_steps] == [1]

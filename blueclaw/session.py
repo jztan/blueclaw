@@ -198,6 +198,8 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
         kwargs["model_id"] = model_section["model_id"]
     if "prompt_cache" in model_section:
         kwargs["prompt_cache"] = bool(model_section["prompt_cache"])
+    if "max_tokens" in model_section:
+        kwargs["max_tokens"] = int(model_section["max_tokens"])
     elif "model_id" in config_data:
         kwargs["model_id"] = config_data["model_id"]
     if "tools" in config_data:

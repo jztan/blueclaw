@@ -10,6 +10,8 @@ All notable changes to blueclaw will be documented in this file.
 - `model.prompt_cache: true` (Anthropic) turns on prompt caching: each
   request carries top-level `cache_control`, so the API reuses the cached
   prompt prefix (system prompt, tools, history) between model calls.
+- `model.max_tokens` in `blueclaw.yaml` sets the output token cap (default
+  4096, unchanged).
 - `blueclaw test` cases can set `fixture:` (a directory copied into each run's
   workspace first) and `check:` (a shell command run in the workspace
   afterwards; exit 0 passes). Each run's `result.json`, now with token

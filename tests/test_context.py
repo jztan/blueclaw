@@ -425,9 +425,10 @@ class TestRunningTurnClamp:
             + _pairs("b", 1)
         )
         mgr.apply_management(agent)
-        # earlier turns follow mask_after across turns: a2 is still one of
-        # the last 2 tool calls, a0 and a1 are masked
-        assert _count_masked(agent.messages) == 2
+        # earlier turns keep their last mask_after (2) calls, counted as of the
+        # turn's start (a1, a2), so only a0 is masked; the cut does not move
+        # while turn 2 runs
+        assert _count_masked(agent.messages) == 1
         last = agent.messages[-1]["content"][0]["toolResult"]["content"][0]["text"]
         assert not last.startswith("[output omitted")
 
@@ -460,9 +461,9 @@ class TestRunningTurnClamp:
         mixed["content"].append({"text": "next question"})
         agent.messages = [_make_user_text("turn 1")] + first + _pairs("b", 3)
         mgr.apply_management(agent)
-        # turn 1 results before the mixed message are masked; a2 (inside
-        # the mixed message) and turn-2 results stay visible
-        assert _count_masked(agent.messages) == 2
+        # the mixed message starts turn 2; turn 1 keeps its last 2 calls
+        # (a1, a2) as of that start, so only a0 is masked
+        assert _count_masked(agent.messages) == 1
 
     def test_orphan_tool_result_is_maskable(self):
         """A result whose toolUse was summarized away is masked normally."""
@@ -540,3 +541,39 @@ class TestMaskMinChars:
         mgr = ObservationMaskingManager(mask_after=0)
         mgr.apply_management(self._agent(msgs))
         assert _count_masked(msgs) == 3
+
+
+class TestStableCrossTurnMask:
+    """Earlier turns are masked once, when a turn starts, not a little more on
+    every call: each shift rewrites history and invalidates the prompt cache
+    (Kampung run on the new defaults: 76% cache share and 3x the cost on a
+    15-call turn, from mask_after 10 moving the cut forward each call)."""
+
+    def _masked_ids(self, msgs):
+        out = []
+        for m in msgs:
+            for c in m["content"]:
+                if "toolResult" in c:
+                    t = c["toolResult"]["content"][0]["text"]
+                    if t.startswith("[output omitted"):
+                        out.append(c["toolResult"]["toolUseId"])
+        return out
+
+    def test_earlier_turn_cut_is_fixed_during_the_turn(self):
+        mgr = ObservationMaskingManager(mask_after=10, current_turn_min_keep=1000)
+        agent = MagicMock()
+        agent.messages = [_make_user_text("turn 1")] + _pairs("a", 12)
+        agent.messages += [_make_assistant_text("done"), _make_user_text("turn 2")]
+        seen = []
+        for i in range(8):
+            agent.messages += _pairs(f"b{i}-", 1)
+            mgr._apply_masking(agent)
+            seen.append(self._masked_ids(agent.messages))
+        assert all(s == ["a0", "a1"] for s in seen), seen
+
+    def test_running_turn_still_masked_past_its_floor(self):
+        mgr = ObservationMaskingManager(mask_after=2, current_turn_min_keep=3)
+        agent = MagicMock()
+        agent.messages = [_make_user_text("go")] + _pairs("a", 6)
+        mgr._apply_masking(agent)
+        assert self._masked_ids(agent.messages) == ["a0", "a1", "a2"]

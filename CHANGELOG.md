@@ -13,6 +13,10 @@ All notable changes to blueclaw will be documented in this file.
   (`model.max_tokens`). Masking inside a turn lost facts the agent needed
   later and defeated prompt caching; between turns it still keeps long
   sessions out of the higher-priced long-prompt tier.
+- Earlier turns are masked once, as of the new turn's start, keeping their
+  last `mask_after` tool calls; the cut no longer moves forward on every call
+  of the running turn. Each move rewrote history and invalidated the prompt
+  cache (a 15-call turn read 76% from cache instead of ~95%, at 3x the cost).
 
 ### Added
 - `context.mask_min_chars` keeps tool results shorter than this visible when

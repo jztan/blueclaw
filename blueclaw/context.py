@@ -121,10 +121,18 @@ class ObservationMaskingManager(ConversationManager):
         cutoff = _find_mask_cutoff(messages, m)
         if override_mask_after is None:
             turn_start = _current_turn_start(messages)
-            if turn_start >= 0 and cutoff > turn_start:
+            if turn_start >= 0:
+                # Running turn: keep at least current_turn_min_keep results.
                 keep = max(m, self.current_turn_min_keep)
-                floor = _find_mask_cutoff(messages, keep)
-                cutoff = max(turn_start, floor)
+                in_turn = _find_mask_cutoff(messages, keep)
+                if in_turn > turn_start:
+                    cutoff = in_turn
+                else:
+                    # Earlier turns: cut as of the turn's start, so the cut
+                    # stays put while the turn runs. Moving it on every call
+                    # would rewrite history and invalidate the prompt cache
+                    # each time.
+                    cutoff = _find_mask_cutoff(messages[:turn_start], m)
         if cutoff <= 0:
             return
         before_chars = self._masked_chars

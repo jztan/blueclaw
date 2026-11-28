@@ -582,6 +582,22 @@ def test_close_runs_on_sighup(harness):
     assert signal.getsignal(signal.SIGHUP) == previous
 
 
+def test_close_runs_on_sigterm(harness):
+    # A restart by `kill` (SIGTERM) must end the Kampung session too, or the
+    # old session stays listed (experiment: #92 after a SIGTERM restart).
+    previous = signal.getsignal(signal.SIGTERM)
+
+    def terminate():
+        handler = signal.getsignal(signal.SIGTERM)
+        handler(signal.SIGTERM, None)
+
+    with pytest.raises(SystemExit) as exc:
+        harness.run([terminate])
+    assert exc.value.code == 128 + signal.SIGTERM
+    assert harness.events[-3:] == ["watcher.stop", "close", "mcp_cleanup"]
+    assert signal.getsignal(signal.SIGTERM) == previous
+
+
 def test_no_followup_for_reported_mail_but_newer_mail_follows_up(harness):
     def wake():
         FakeWatcher.instances[0].deliver(_mail(newest="msg_b"))

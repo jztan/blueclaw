@@ -35,8 +35,8 @@ from blueclaw.cancellation import CancellationControl
 from blueclaw.kampung import PromptWake, TurnRecorder
 from blueclaw.kampung.repl import (
     _ADAPTER_FAILED,
-    _install_sighup,
-    _restore_sighup,
+    _install_exit_signals,
+    _restore_exit_signals,
     _say,
     _start_kampung,
     _wake_cycle,
@@ -885,7 +885,7 @@ def run_chat_loop(
     stats = _ChatStats()
     updater = None
     kampung = _start_kampung(config, workspace, session_id, prompt_session, console)
-    sighup = _install_sighup() if kampung is not None else (False, None)
+    exit_signals = _install_exit_signals() if kampung is not None else []
     wake_timeout_s = config.kampung.wake_turn_timeout_minutes * 60
 
     def open_runner(extra_mcp):
@@ -1014,7 +1014,7 @@ def run_chat_loop(
     finally:
         if kampung is not None:
             kampung.stop()  # idempotent; covers a failed runner_session
-        _restore_sighup(*sighup)
+        _restore_exit_signals(exit_signals)
         if updater and stats.turns > 0 and (stats.turns >= 2 or stats.tool_calls > 0):
             updater.wait()
 

@@ -118,24 +118,34 @@ def _start_kampung(
     return kampung
 
 
-def _install_sighup() -> tuple[bool, Any]:
-    """Make SIGHUP raise SystemExit so `finally` blocks run on hangup."""
-    if not hasattr(signal, "SIGHUP"):
-        return False, None
+# Signals that should end the REPL through its `finally` blocks, so the
+# Kampung session is ended on the server: hangup, and `kill` (SIGTERM, how a
+# supervisor or a restart stops the process).
+_EXIT_SIGNALS = ("SIGHUP", "SIGTERM")
 
-    def _hangup(signum, _frame):
+
+def _install_exit_signals() -> list[tuple[int, Any]]:
+    """Make SIGHUP and SIGTERM raise SystemExit so `finally` blocks run."""
+
+    def _exit(signum, _frame):
         raise SystemExit(128 + signum)
 
-    try:
-        return True, signal.signal(signal.SIGHUP, _hangup)
-    except ValueError:  # not the main thread
-        return False, None
+    installed: list[tuple[int, Any]] = []
+    for name in _EXIT_SIGNALS:
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            installed.append((sig, signal.signal(sig, _exit)))
+        except ValueError:  # not the main thread
+            break
+    return installed
 
 
-def _restore_sighup(installed: bool, previous: Any) -> None:
-    if installed:
+def _restore_exit_signals(installed: list[tuple[int, Any]]) -> None:
+    for sig, previous in installed:
         with contextlib.suppress(ValueError, TypeError):
-            signal.signal(signal.SIGHUP, previous or signal.SIG_DFL)
+            signal.signal(sig, previous or signal.SIG_DFL)
 
 
 def _wake_cycle(

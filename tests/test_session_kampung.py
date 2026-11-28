@@ -745,3 +745,42 @@ def test_adapter_start_failure_falls_back_to_kampung_off(harness, monkeypatch):
     assert harness.events.index("close") < harness.events.index("mcp_cleanup")
     assert [c[0] for c in harness.agent.calls] == ["hello"]
     assert "peek" not in harness.events  # no follow-up: kampung is off
+
+
+def test_wake_turns_never_update_context(harness, monkeypatch):
+    # Peer traffic is not the user's durable facts: a wake turn must not
+    # rewrite CONTEXT.md (it reaches the system prompt of every later turn).
+    triggers = []
+    monkeypatch.setattr(
+        session_mod.BackgroundContextUpdater,
+        "trigger",
+        lambda self, agent: triggers.append(len(harness.agent.calls)),
+    )
+
+    def wake():
+        FakeWatcher.instances[0].deliver(_mail())
+        return _wake()
+
+    harness.agent.behaviours = [_answer, _answer, _reads_inbox("msg_a", "msg_b")]
+    harness.run(["hello", "again", wake], model=object())
+    assert [c[0] for c in harness.agent.calls] == ["hello", "again", NUDGE]
+    assert triggers == [2]  # after "again" only; the wake turn never triggers
+
+
+def test_context_snapshot_skips_wake_turns():
+    messages = [
+        {"role": "user", "content": [{"text": "my name is Kevin"}]},
+        {"role": "assistant", "content": [{"text": "Hi Kevin"}]},
+        {"role": "user", "content": [{"text": NUDGE}]},
+        {"role": "assistant", "content": [{"toolUse": {"toolUseId": "t1"}}]},
+        {"role": "user", "content": [{"toolResult": {"toolUseId": "t1"}}]},
+        {"role": "assistant", "content": [{"text": "declined, needs confirm"}]},
+        {"role": "user", "content": [{"text": RETRY}]},
+        {"role": "assistant", "content": [{"text": "still declined"}]},
+        {"role": "user", "content": [{"text": "I prefer tabs"}]},
+        {"role": "assistant", "content": [{"text": "Noted"}]},
+    ]
+    snap = session_mod._snapshot_messages(messages)
+    assert "Kevin" in snap and "tabs" in snap and "Noted" in snap
+    assert "Kampung" not in snap
+    assert "declined" not in snap

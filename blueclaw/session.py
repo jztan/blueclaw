@@ -40,6 +40,7 @@ from blueclaw.kampung.repl import (
     _say,
     _start_kampung,
     _wake_cycle,
+    is_wake_prompt,
 )
 
 if TYPE_CHECKING:
@@ -591,12 +592,20 @@ def create_agent(
 
 
 def _snapshot_messages(messages: list) -> str:
-    """Convert message list to a readable string for summarization."""
+    """Convert message list to a readable string for summarization.
+
+    Kampung wake turns (from a nudge prompt to the next user text) are left
+    out: peer mail and the agent's answers to it are not the user's durable
+    facts, and CONTEXT.md becomes part of every later system prompt.
+    """
     parts = []
+    in_wake = False
     for msg in messages:
         role = msg.get("role", "unknown")
         text = extract_text(msg)
-        if text:
+        if role == "user" and text:
+            in_wake = is_wake_prompt(text)
+        if text and not in_wake:
             parts.append(f"{role}: {text[:500]}")
     return "\n\n".join(parts)
 
@@ -934,7 +943,9 @@ def run_chat_loop(
                     attachments=attachments,
                     stats=stats,
                 )
-                if ok and updater and (stats.turns >= 2 or stats.tool_calls > 0):
+                # Wake turns never update CONTEXT.md (see _snapshot_messages).
+                due = stats.turns >= 2 or stats.tool_calls > 0
+                if ok and not wake and updater and due:
                     updater.trigger(ctx.agent)
                 return ok
 

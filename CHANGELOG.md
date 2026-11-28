@@ -31,6 +31,11 @@ All notable changes to blueclaw will be documented in this file.
   messages that "ask something", so a task phrased as a request ("create a
   file ...") was declined in silence and the sender could not tell a refusal
   from a hung agent.
+- Kampung wake turns no longer update `CONTEXT.md`, and the snapshot taken
+  after a typed turn leaves them out. Peer messages and the agent's answers to
+  them were being saved as durable "preferences" (for example "no shell
+  commands unless the user requests them"), which then reached the system
+  prompt of every later turn and session.
 
 ## [3.1.0] - 2026-11-28
 

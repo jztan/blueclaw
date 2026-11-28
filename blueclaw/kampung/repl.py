@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import signal
 import threading
 from typing import TYPE_CHECKING, Any, Callable
@@ -34,9 +35,17 @@ _RETRY_NUDGE = (
     " no arguments, then reply to every ask with send, reply_to set to its id and"
     " mode tell, even when you decline it."
 )
+_WAKE_PROMPT = re.compile(
+    r"^(\d+ Kampung message\(s\) waiting\.|You have \d+ unread Kampung message\(s\)\.)"
+)
 _NOT_READ = "[kampung] mail not read after a retry; it stays in the inbox"
 _READ_FAILED = "[kampung] mail read but the turn failed"
 _ADAPTER_FAILED = "[kampung] off: adapter failed to start"
+
+
+def is_wake_prompt(text: str) -> bool:
+    """True for the nudge and retry prompts that open a Kampung wake turn."""
+    return bool(_WAKE_PROMPT.match(text or ""))
 
 
 def _say(console: Console, line: str) -> None:

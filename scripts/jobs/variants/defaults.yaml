@@ -1,0 +1,16 @@
+# Job-benchmark variant "defaults": no context or model overrides, so the
+# shipped defaults apply (strategy mask, mask_after 10, turn_keep 1000,
+# mask_min_chars 500, prompt_cache on, max_tokens 16000).
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

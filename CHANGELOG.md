@@ -9,6 +9,8 @@ All notable changes to blueclaw will be documented in this file.
   workspace first) and `check:` (a shell command run in the workspace
   afterwards; exit 0 passes). Each run's `result.json`, now with token
   counts, is kept with its artifacts.
+- `context.turn_keep` in `blueclaw.yaml` sets how many tool results the
+  running turn always keeps visible when masking (default 10, as before).
 
 ### Fixed
 - Observation masking no longer hides the running turn's own results: the

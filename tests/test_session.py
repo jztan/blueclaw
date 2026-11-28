@@ -115,6 +115,13 @@ class TestLoadConfig:
         assert config.context_mask_after == 5
         assert config.context_summarize_after == 20
 
+    def test_context_turn_keep_from_yaml(self, tmp_path):
+        cfg_file = tmp_path / "blueclaw.yaml"
+        cfg_file.write_text("context:\n  strategy: mask\n  turn_keep: 2\n")
+        assert load_config(cfg_file).context_turn_keep == 2
+        cfg_file.write_text("context:\n  strategy: mask\n")
+        assert load_config(cfg_file).context_turn_keep == 10
+
     def test_context_defaults_without_yaml_section(self, tmp_path):
         cfg_file = tmp_path / "blueclaw.yaml"
         cfg_file.write_text("tools: [web]\n")
@@ -512,6 +519,15 @@ class TestCreateAgent:
         create_agent(cfg, ws, observer, model=MagicMock())
         cm = mock_agent_cls.call_args.kwargs["conversation_manager"]
         assert isinstance(cm, ObservationMaskingManager)
+
+    @patch("blueclaw.session.Agent")
+    def test_create_agent_passes_turn_keep(self, mock_agent_cls, tmp_path):
+        ws = Workspace(tmp_path)
+        for strategy in ("mask", "hybrid"):
+            cfg = SessionConfig(context_strategy=strategy, context_turn_keep=3)
+            create_agent(cfg, ws, MagicMock(), model=MagicMock())
+            cm = mock_agent_cls.call_args.kwargs["conversation_manager"]
+            assert cm.current_turn_min_keep == 3
 
     @patch("blueclaw.session.Agent")
     def test_create_agent_uses_summarizer_when_configured(

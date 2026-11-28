@@ -229,6 +229,8 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
             kwargs["context_mask_after"] = ctx["mask_after"]
         if "summarize_after" in ctx:
             kwargs["context_summarize_after"] = ctx["summarize_after"]
+        if "turn_keep" in ctx:
+            kwargs["context_turn_keep"] = ctx["turn_keep"]
 
     bridges_section = config_data.get("bridges", {})
     if isinstance(bridges_section, dict):
@@ -541,11 +543,13 @@ def create_agent(
     if config.context_strategy == "mask":
         conversation_manager = ObservationMaskingManager(
             mask_after=config.context_mask_after,
+            current_turn_min_keep=config.context_turn_keep,
         )
     elif config.context_strategy == "hybrid":
         conversation_manager = ObservationMaskingManager(
             mask_after=config.context_mask_after,
             summarize_after=config.context_summarize_after or 43,
+            current_turn_min_keep=config.context_turn_keep,
         )
     else:  # "summarize" — legacy behavior
         conversation_manager = SummarizingConversationManager(

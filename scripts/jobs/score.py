@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Score a `blueclaw test` invocation of jobs.yaml from its artifacts.
+"""Score `blueclaw test` invocations of jobs.yaml from their artifacts.
 
-usage: score.py <artifacts dir> [<artifacts dir> ...]
-Prints, per job: passes/runs, and mean steps, tokens and cost per run.
+usage: score.py [--label NAME=DIR ...] DIR [DIR ...]
+Per job: passes/runs and per-run means of tool steps, prompt tokens (input
+plus cache reads and writes, i.e. everything the model read), output tokens,
+cache reads, masked characters and cost. Reads each run's result.json and
+events.jsonl.
 """
 
 import json
@@ -11,27 +14,49 @@ from pathlib import Path
 from statistics import mean
 
 
-def score(inv: Path) -> None:
-    meta = json.loads((inv / "invocation.json").read_text())
-    print(f"== {inv.name}  config={meta.get('config', {}).get('context', '')}")
+def run_stats(run_dir: Path) -> dict:
+    r = json.loads((run_dir / "result.json").read_text())
+    s = {"passed": r["passed"], "steps": r["steps"], "cost": r.get("cost") or 0.0}
+    s.update(prompt=0, output=0, cache_read=0, masked=0, calls=0)
+    s["why"] = "; ".join(r["failures"]) or (r.get("error") or "")
+    ev = run_dir / "events.jsonl"
+    if ev.exists():
+        for line in ev.read_text().splitlines():
+            e = json.loads(line)
+            if e["type"] == "model.after":
+                s["calls"] += 1
+                s["prompt"] += e["input_tokens"] + e["cache_read"] + e["cache_creation"]
+                s["output"] += e["output_tokens"]
+                s["cache_read"] += e["cache_read"]
+            elif e["type"] == "context.mask":
+                s["masked"] += e["masked_chars"]
+    return s
+
+
+def score(label: str, inv: Path) -> list[dict]:
+    rows = []
+    print(f"== {label}  ({inv.name})")
     for case_dir in sorted(inv.glob("case-*")):
-        runs = [json.loads(p.read_text()) for p in sorted(case_dir.glob("run-*/result.json"))]
+        runs = [run_stats(p.parent) for p in sorted(case_dir.glob("run-*/result.json"))]
         if not runs:
             continue
-        ok = sum(r["passed"] for r in runs)
-        steps = mean(r["steps"] for r in runs)
-        toks = [r["tokens"] for r in runs if r.get("tokens") is not None]
-        costs = [r["cost"] for r in runs if r.get("cost") is not None]
+        row = {"case": case_dir.name, "n": len(runs), "pass": sum(r["passed"] for r in runs)}
+        for k in ("steps", "prompt", "output", "cache_read", "masked", "cost"):
+            row[k] = mean(r[k] for r in runs)
+        rows.append(row)
         print(
-            f"{case_dir.name}  {ok}/{len(runs)} pass  steps {steps:5.1f}"
-            f"  tokens {mean(toks) if toks else 0:9.0f}"
-            f"  cost ${mean(costs) if costs else 0:.4f}  | {runs[0]['goal'][:50]}"
+            f"{row['case']}  {row['pass']}/{row['n']}  steps {row['steps']:5.1f}"
+            f"  prompt {row['prompt']:8.0f}  out {row['output']:6.0f}"
+            f"  cache {row['cache_read']:8.0f}  masked {row['masked']:8.0f}"
+            f"  ${row['cost']:.4f}"
         )
         for r in runs:
             if not r["passed"]:
-                why = "; ".join(r["failures"]) or r.get("error") or ""
-                print(f"      fail: {why[:160]}")
+                print(f"      fail: {r['why'][:170]}")
+    return rows
 
 
-for arg in sys.argv[1:]:
-    score(Path(arg))
+if __name__ == "__main__":
+    for arg in sys.argv[1:]:
+        label, _, path = arg.rpartition("=")
+        score(label or Path(path).name, Path(path))

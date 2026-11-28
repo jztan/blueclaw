@@ -1,8 +1,8 @@
 """Per-turn token usage for long-lived agents.
 
 Strands' accumulated_usage grows for the life of the Agent. Terminal, HTTP
-and Kampung turns reuse one agent, so traces must record the delta since
-the turn started (experiment: turn 5 reported 123,451 tokens, real 33,979).
+and Kampung turns reuse one agent, so traces must record only the latest
+invocation (experiment: turn 5 reported 123,451 tokens, real 33,979).
 """
 
 from datetime import datetime, timezone
@@ -10,25 +10,27 @@ from io import StringIO
 from unittest.mock import MagicMock
 
 from rich.console import Console
-from strands.hooks import BeforeInvocationEvent
+from strands import Agent
+from strands.models.model import Model
+from strands.telemetry.metrics import EventLoopMetrics
 
-from blueclaw.observer import ObserverHooks
+from blueclaw.observer import ObserverHooks, invocation_usage
 from blueclaw.runner import _partial_trace_and_record
 from blueclaw.session import build_trace_and_record
 
 
-def _observer():
-    return ObserverHooks(console=Console(file=StringIO()), quiet=True)
+def _usage(inp, out):
+    return {"inputTokens": inp, "outputTokens": out, "totalTokens": inp + out}
 
 
-def _agent_with_usage(inp, out):
-    agent = MagicMock()
-    agent.event_loop_metrics.accumulated_usage = {
-        "inputTokens": inp,
-        "outputTokens": out,
-        "totalTokens": inp + out,
-    }
-    return agent
+def _two_turn_metrics():
+    """Real Strands metrics after turn 1 (1000/100) and turn 2 (500/50)."""
+    metrics = EventLoopMetrics()
+    metrics.reset_usage_metrics()
+    metrics.update_usage(_usage(1000, 100))
+    metrics.reset_usage_metrics()
+    metrics.update_usage(_usage(500, 50))
+    return metrics
 
 
 def _config():
@@ -38,60 +40,44 @@ def _config():
     return cfg
 
 
-def test_observer_registers_before_invocation():
-    obs = _observer()
-    registry = MagicMock()
-    obs.register_hooks(registry)
-    registry.add_callback.assert_any_call(BeforeInvocationEvent, obs.before_invocation)
+def _observer():
+    return ObserverHooks(console=Console(file=StringIO()), quiet=True)
 
 
-def test_trace_records_only_this_turns_tokens():
-    obs = _observer()
-    agent = _agent_with_usage(1000, 100)  # usage left over from turn 1
-    obs.before_invocation(MagicMock(agent=agent))
-    # turn 2 adds 500 in / 50 out
-    agent.event_loop_metrics.accumulated_usage = {
-        "inputTokens": 1500,
-        "outputTokens": 150,
-        "totalTokens": 1650,
-    }
+def test_invocation_usage_is_latest_call_only():
+    metrics = _two_turn_metrics()
+    assert metrics.accumulated_usage["totalTokens"] == 1650
+    assert invocation_usage(metrics)["totalTokens"] == 550
+
+
+def test_invocation_usage_falls_back_to_accumulated():
+    metrics = MagicMock(spec=["accumulated_usage"])
+    metrics.accumulated_usage = _usage(10, 5)
+    assert invocation_usage(metrics) == _usage(10, 5)
+
+
+def test_invocation_usage_handles_missing_metrics():
+    assert invocation_usage(None) == {}
+
+
+def test_trace_records_only_this_turns_tokens_and_cost():
     result = MagicMock()
-    result.metrics = agent.event_loop_metrics
+    result.metrics = _two_turn_metrics()
     now = datetime.now(timezone.utc)
     trace, record = build_trace_and_record(
-        result, "goal", obs, _config(), "run-1", now, now
+        result, "goal", _observer(), _config(), "run-1", now, now
     )
     assert trace.total_tokens == 550
     assert record.tokens == 550
-    # cost is computed from the delta, not the running total
     assert abs(trace.total_cost - (500 * 0.80 + 50 * 4.0) / 1e6) < 1e-9
 
 
-def test_first_turn_without_baseline_is_unchanged():
-    obs = _observer()
-    result = MagicMock()
-    result.metrics.accumulated_usage = {
-        "inputTokens": 100,
-        "outputTokens": 50,
-        "totalTokens": 150,
-    }
-    now = datetime.now(timezone.utc)
-    trace, _ = build_trace_and_record(result, "g", obs, _config(), "r", now, now)
-    assert trace.total_tokens == 150
-
-
-def test_partial_trace_records_delta():
-    obs = _observer()
-    agent = _agent_with_usage(2000, 200)
-    obs.before_invocation(MagicMock(agent=agent))
-    agent.event_loop_metrics.accumulated_usage = {
-        "inputTokens": 2300,
-        "outputTokens": 230,
-        "totalTokens": 2530,
-    }
+def test_partial_trace_records_latest_invocation():
+    agent = MagicMock()
+    agent.event_loop_metrics = _two_turn_metrics()
     now = datetime.now(timezone.utc)
     trace, record = _partial_trace_and_record(
-        observer=obs,
+        observer=_observer(),
         agent=agent,
         goal="g",
         source="terminal",
@@ -105,12 +91,49 @@ def test_partial_trace_records_delta():
         original_reason=None,
         usage_complete=False,
     )
-    assert trace.total_tokens == 330
-    assert record.tokens == 330
+    assert trace.total_tokens == 550
+    assert record.tokens == 550
 
 
-def test_delta_never_negative():
-    obs = _observer()
-    obs.before_invocation(MagicMock(agent=_agent_with_usage(900, 100)))
-    usage = obs.turn_usage({"inputTokens": 5, "outputTokens": 5, "totalTokens": 10})
-    assert usage == {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0}
+class _FixedUsageModel(Model):
+    """Answers every call with text and 10 in / 5 out tokens."""
+
+    def update_config(self, **model_config):
+        pass
+
+    def get_config(self):
+        return {"model_id": "deterministic"}
+
+    async def structured_output(
+        self, output_model, prompt, system_prompt=None, **kwargs
+    ):
+        raise NotImplementedError
+        yield
+
+    async def stream(self, messages, tool_specs=None, system_prompt=None, **kwargs):
+        yield {"messageStart": {"role": "assistant"}}
+        yield {"contentBlockStart": {"contentBlockIndex": 0, "start": {}}}
+        yield {"contentBlockDelta": {"contentBlockIndex": 0, "delta": {"text": "ok"}}}
+        yield {"contentBlockStop": {"contentBlockIndex": 0}}
+        yield {"messageStop": {"stopReason": "end_turn"}}
+        yield {
+            "metadata": {
+                "usage": {"inputTokens": 10, "outputTokens": 5, "totalTokens": 15},
+                "metrics": {"latencyMs": 1},
+            }
+        }
+
+
+def test_real_agent_second_turn_reports_its_own_tokens():
+    """A long-lived Strands Agent, called twice, as terminal/Kampung do."""
+    agent = Agent(model=_FixedUsageModel(), callback_handler=None)
+    observer = _observer()
+    now = datetime.now(timezone.utc)
+    agent("turn one")
+    second = agent("turn two")
+    assert agent.event_loop_metrics.accumulated_usage["totalTokens"] == 30
+    trace, record = build_trace_and_record(
+        second, "turn two", observer, _config(), "run-2", now, now
+    )
+    assert trace.total_tokens == 15
+    assert record.tokens == 15

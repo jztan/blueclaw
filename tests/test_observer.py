@@ -26,9 +26,8 @@ class TestObserverConstruction:
         obs = ObserverHooks(console=console)
         registry = Mock()
         obs.register_hooks(registry)
-        # tool.before, tool.after, model.before, model.after, message.added,
-        # invocation.before (per-turn usage baseline)
-        assert registry.add_callback.call_count == 6
+        # tool.before, tool.after, model.before, model.after, message.added
+        assert registry.add_callback.call_count == 5
 
     def test_observer_initial_state(self):
         console = Console(file=StringIO())

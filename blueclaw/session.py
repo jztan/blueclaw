@@ -26,6 +26,7 @@ OllamaModel = None
 LiteLLMModel = None
 
 from blueclaw.lessons import build_lessons_block
+from blueclaw.observer import invocation_usage
 from blueclaw.models import RunRecord, RunTrace, SessionConfig, calculate_cost
 from blueclaw.tools import StdioSpec, get_tools, get_mcp_servers
 from blueclaw.workspace import Workspace
@@ -469,10 +470,7 @@ def build_trace_and_record(
 
     Pure function — no side effects.
     """
-    usage = result.metrics.accumulated_usage
-    turn_usage = getattr(observer, "turn_usage", None)
-    if callable(turn_usage) and isinstance(usage, dict):
-        usage = turn_usage(usage)
+    usage = invocation_usage(result.metrics)
     input_tokens = usage.get("inputTokens", 0)
     output_tokens = usage.get("outputTokens", 0)
     total_tokens = usage.get("totalTokens", 0)

@@ -27,7 +27,7 @@ from rich.console import Console
 
 from blueclaw.cancellation import CancellationControl
 from blueclaw.models import RunRecord, RunTrace, SessionConfig
-from blueclaw.observer import ObserverHooks
+from blueclaw.observer import ObserverHooks, invocation_usage
 from blueclaw.session import (
     build_trace_and_record,
     cleanup_mcp_clients,
@@ -227,9 +227,7 @@ def _status_after_cleanup(
 
 def _observed_usage(agent) -> dict:
     """Return only reported SDK usage; missing metrics are not estimated."""
-    metrics = getattr(agent, "event_loop_metrics", None)
-    usage = getattr(metrics, "accumulated_usage", None)
-    return usage if isinstance(usage, dict) else {}
+    return invocation_usage(getattr(agent, "event_loop_metrics", None))
 
 
 def _partial_trace_and_record(
@@ -249,9 +247,6 @@ def _partial_trace_and_record(
     usage_complete: bool,
 ) -> tuple[RunTrace, RunRecord]:
     usage = _observed_usage(agent)
-    turn_usage = getattr(observer, "turn_usage", None)
-    if callable(turn_usage):
-        usage = turn_usage(usage)
     tokens = usage.get("totalTokens", 0)
     trace = RunTrace(
         run_id=run_id,

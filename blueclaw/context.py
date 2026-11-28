@@ -149,7 +149,7 @@ class ObservationMaskingManager(ConversationManager):
             if "toolResult" not in block:
                 continue
             tr = block["toolResult"]
-            if names.get(tr.get("toolUseId")) in UNMASKED_TOOLS:
+            if _is_unmasked_tool(names.get(tr.get("toolUseId"))):
                 continue
             items = tr.get("content", [])
             total = sum(len(item.get("text", "")) for item in items)
@@ -190,6 +190,13 @@ def _find_mask_cutoff(messages: list, keep_recent: int) -> int:
             if count >= keep_recent:
                 return idx
     return 0
+
+
+def _is_unmasked_tool(name: str | None) -> bool:
+    """Same name rule as the Kampung recorder: exact, or an MCP-prefixed name."""
+    if not name:
+        return False
+    return any(name == t or name.endswith("_" + t) for t in UNMASKED_TOOLS)
 
 
 def _tool_names(messages: list) -> dict[str, str]:

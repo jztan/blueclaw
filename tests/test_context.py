@@ -478,3 +478,19 @@ class TestRunningTurnClamp:
         mgr.apply_management(agent)
         orphan = agent.messages[1]["content"][0]["toolResult"]["content"][0]["text"]
         assert orphan.startswith("[output omitted")
+
+    def test_prefixed_inbox_tool_is_never_masked(self):
+        """Matches the Kampung recorder's name rule (e.g. kampung_inbox)."""
+        mgr = ObservationMaskingManager(mask_after=1)
+        agent = MagicMock()
+        agent.messages = [
+            _make_user_text("wake"),
+            _make_tool_use("i", name="kampung_inbox"),
+            _make_tool_result("i", text="the task"),
+            _make_tool_use("t", name="shell_command"),
+            _make_tool_result("t", text="recent"),
+            _make_user_text("next turn"),
+        ]
+        mgr.apply_management(agent)
+        inbox = agent.messages[2]["content"][0]["toolResult"]["content"][0]["text"]
+        assert inbox == "the task"

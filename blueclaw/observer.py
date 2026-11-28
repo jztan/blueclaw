@@ -462,6 +462,30 @@ def invocation_usage(metrics) -> dict:
     return usage if isinstance(usage, dict) else {}
 
 
+def invocation_call_usages(metrics) -> list[dict]:
+    """Per-model-call usage of the latest agent() call.
+
+    Strands keeps one cycle per model call, each with its own usage. Pricing
+    tiers (e.g. Haiku 5.5 over 100K prompt tokens) apply per request, so cost
+    must be summed per call. Usage the cycles don't account for is returned
+    as one extra entry, so the calls always add up to invocation_usage.
+    """
+    total = invocation_usage(metrics)
+    if not total:
+        return []
+    latest = getattr(metrics, "latest_agent_invocation", None)
+    cycles = getattr(latest, "cycles", None) or []
+    calls = [c.usage for c in cycles if isinstance(getattr(c, "usage", None), dict)]
+    rest = {
+        k: v - sum(c.get(k, 0) for c in calls)
+        for k, v in total.items()
+        if isinstance(v, int)
+    }
+    if any(v > 0 for v in rest.values()):
+        calls.append({k: v for k, v in rest.items() if v > 0})
+    return calls
+
+
 _SANDBOX_METADATA: dict[str, str | None] | None = None
 
 

@@ -69,7 +69,7 @@ def test_trace_records_only_this_turns_tokens_and_cost():
     )
     assert trace.total_tokens == 550
     assert record.tokens == 550
-    assert abs(trace.total_cost - (500 * 0.80 + 50 * 4.0) / 1e6) < 1e-9
+    assert abs(trace.total_cost - (500 * 1.0 + 50 * 5.0) / 1e6) < 1e-9
 
 
 def test_partial_trace_records_latest_invocation():

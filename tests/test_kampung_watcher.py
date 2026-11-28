@@ -2,7 +2,7 @@ import logging
 
 import httpx
 
-from blueclaw import kampung
+from blueclaw.kampung import mail
 from blueclaw.kampung import KampungOff, MailState, SessionGone, Watcher, is_new_mail
 
 
@@ -77,7 +77,7 @@ def test_watcher_calls_on_new_mail_once_per_new_message():
 def test_watcher_backs_off_and_logs_once(caplog):
     err = httpx.ConnectError("down")
     link = FakeLink([err] * 3)
-    with caplog.at_level(logging.WARNING, logger=kampung.logger.name):
+    with caplog.at_level(logging.WARNING, logger=mail.logger.name):
         sleeps = run_watcher(link, MailState(), lambda: None, stop_after=3)
     assert sleeps == [2, 4, 8]
     assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1

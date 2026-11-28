@@ -16,6 +16,7 @@ from blueclaw import session as session_mod
 from blueclaw.approval import ApprovalHooks
 from blueclaw.cancellation import CancellationControl
 from blueclaw.kampung import PromptWake
+from blueclaw.kampung import repl as repl_mod
 from blueclaw.models import SessionConfig
 from blueclaw.observer import ObserverHooks
 from blueclaw.runner import RunnerCtx
@@ -208,10 +209,10 @@ def harness(tmp_path, monkeypatch):
 
     monkeypatch.setattr(runner_mod, "runner_session", fake_runner_session)
     monkeypatch.setattr(runner_mod, "finalize_error", spy_finalize_error)
-    monkeypatch.setattr(session_mod, "why_off", lambda _c: None)
-    monkeypatch.setattr(session_mod, "KampungLink", lambda *a, **k: h.link)
-    monkeypatch.setattr(session_mod, "Watcher", FakeWatcher)
-    monkeypatch.setattr(session_mod, "PromptWaker", FakeWaker)
+    monkeypatch.setattr(repl_mod, "why_off", lambda _c: None)
+    monkeypatch.setattr(repl_mod, "KampungLink", lambda *a, **k: h.link)
+    monkeypatch.setattr(repl_mod, "Watcher", FakeWatcher)
+    monkeypatch.setattr(repl_mod, "PromptWaker", FakeWaker)
 
     def run(script, model=None):
         FakeWaker.script = list(script)
@@ -234,12 +235,12 @@ def _off_harness(tmp_path, monkeypatch, why):
     from tests.helpers.runner_stubs import install_stub_runner
 
     install_stub_runner(monkeypatch)
-    monkeypatch.setattr(session_mod, "why_off", why)
+    monkeypatch.setattr(repl_mod, "why_off", why)
 
     def boom(*_a, **_k):
         raise AssertionError("no link when kampung is off")
 
-    monkeypatch.setattr(session_mod, "KampungLink", boom)
+    monkeypatch.setattr(repl_mod, "KampungLink", boom)
     prompts = iter(["hi"])
 
     class _Prompt:
@@ -605,7 +606,7 @@ def test_wake_cycle_skips_when_mail_went_away():
     kampung = type("K", (), {"state": state, "recorder": TurnRecorder()})()
     out = io.StringIO()
     calls = []
-    session_mod._wake_cycle(
+    repl_mod._wake_cycle(
         kampung, Console(file=out), lambda *a, **k: calls.append(a) or True
     )
     assert calls == []

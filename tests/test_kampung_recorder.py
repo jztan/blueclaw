@@ -70,7 +70,7 @@ def test_wake_lessons_from_ask_body_once():
     got = []
     r = _rec(on_lessons=got.append)
     msgs = [_msg("a", body="chat"), _msg("b", body="do ask", mode="ask")]
-    with patch("blueclaw.kampung.build_lessons_block", return_value="L") as b:
+    with patch("blueclaw.kampung.recorder.build_lessons_block", return_value="L") as b:
         first = r.on_tool_result("inbox", _res({"messages": msgs}))
         second = r.on_tool_result("inbox", _res({"messages": msgs}))
     assert first == "L"
@@ -82,7 +82,7 @@ def test_wake_lessons_from_ask_body_once():
 
 def test_wake_lessons_join_bodies_without_ask():
     r = _rec()
-    with patch("blueclaw.kampung.build_lessons_block", return_value=None) as b:
+    with patch("blueclaw.kampung.recorder.build_lessons_block", return_value=None) as b:
         r.on_tool_result(
             "inbox", _res({"messages": [_msg("a", body="p"), _msg("b", body="q")]})
         )
@@ -91,7 +91,7 @@ def test_wake_lessons_join_bodies_without_ask():
 
 def test_typed_turn_gets_no_inbox_lessons_but_records_messages():
     r = _rec(wake=False)
-    with patch("blueclaw.kampung.build_lessons_block") as b:
+    with patch("blueclaw.kampung.recorder.build_lessons_block") as b:
         out = r.on_tool_result("inbox", _res({"messages": [_msg("a")]}))
     assert out is None
     b.assert_not_called()

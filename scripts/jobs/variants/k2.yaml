@@ -1,0 +1,19 @@
+# Job-benchmark variant "k2": mask_after 2 and no running-turn floor (turn_keep 2), as before stage two.
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+context:
+  strategy: hybrid
+  mask_after: 2
+  turn_keep: 2
+  summarize_after: 2
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

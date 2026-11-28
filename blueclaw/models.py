@@ -139,6 +139,8 @@ class SessionConfig(BaseModel):
     context_summarize_after: int | None = None
     # Tool results the running turn always keeps visible (masking floor).
     context_turn_keep: int = 10
+    # Tool results shorter than this are never masked (0 = mask any size).
+    context_mask_min_chars: int = 0
     max_concurrent_runs: int = 4
     sandbox: SandboxConfig = SandboxConfig()
     bridges: dict = Field(default_factory=dict)

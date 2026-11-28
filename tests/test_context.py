@@ -494,3 +494,49 @@ class TestRunningTurnClamp:
         mgr.apply_management(agent)
         inbox = agent.messages[2]["content"][0]["toolResult"]["content"][0]["text"]
         assert inbox == "the task"
+
+
+class TestMaskMinChars:
+    """Masking a result shorter than its placeholder saves nothing and loses
+    the fact (job benchmark: the 31-char chain files masked into ~75-char
+    placeholders, the agent looped re-reading them and failed 3/4)."""
+
+    def _conv(self, texts):
+        msgs = [_make_user_text("start")]
+        for i, text in enumerate(texts):
+            msgs.append(_make_tool_use(tool_id=f"t{i}"))
+            msgs.append(_make_tool_result(tool_id=f"t{i}", text=text))
+        msgs.append(_make_assistant_text("done"))
+        msgs.append(_make_user_text("next"))
+        return msgs
+
+    def _agent(self, msgs):
+        agent = MagicMock()
+        agent.messages = msgs
+        return agent
+
+    def test_small_results_stay_visible(self):
+        # (the newest result is always kept; put the big one first)
+        msgs = self._conv(["big " * 500] + ["fragment: amber\nnext: x.txt"] * 3)
+        mgr = ObservationMaskingManager(mask_after=0, mask_min_chars=500)
+        mgr.apply_management(self._agent(msgs))
+        assert _count_masked(msgs) == 1  # only the 2,000-char result
+        texts = [
+            c["toolResult"]["content"][0]["text"]
+            for m in msgs
+            for c in m["content"]
+            if "toolResult" in c
+        ]
+        assert texts.count("fragment: amber\nnext: x.txt") == 3
+
+    def test_overflow_path_also_keeps_small_results(self):
+        msgs = self._conv(["big " * 500] + ["tiny"] * 2 + ["newest"])
+        mgr = ObservationMaskingManager(mask_after=10, mask_min_chars=500)
+        mgr._apply_masking(self._agent(msgs), override_mask_after=0)
+        assert _count_masked(msgs) == 1
+
+    def test_default_masks_regardless_of_size(self):
+        msgs = self._conv(["tiny"] * 3 + ["newest"])
+        mgr = ObservationMaskingManager(mask_after=0)
+        mgr.apply_management(self._agent(msgs))
+        assert _count_masked(msgs) == 3

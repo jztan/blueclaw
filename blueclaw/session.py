@@ -7,6 +7,7 @@ import sys
 import threading
 import logging
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -611,6 +612,19 @@ def _snapshot_messages(messages: list) -> str:
     return "\n\n".join(parts)
 
 
+_OUTER_FENCE = re.compile(r"\A\s*```(?:markdown|md)?[ \t]*\n(.*?)\n?```\s*\Z", re.S)
+
+
+def _unwrap_markdown_fence(text: str) -> str:
+    """Drop one code fence wrapping the whole reply (models often add one).
+
+    CONTEXT.md is read back into the system prompt; a fenced file reads as a
+    code sample, not as facts. Inner fences are left alone.
+    """
+    m = _OUTER_FENCE.match(text)
+    return m.group(1).rstrip("\n") + "\n" if m else text
+
+
 def update_context_background(model, messages_snapshot: str, workspace: Workspace):
     """Update CONTEXT.md using a fresh Agent (no shared state)."""
     current_context = workspace.read_context()
@@ -639,7 +653,7 @@ def update_context_background(model, messages_snapshot: str, workspace: Workspac
         )
         text = extract_text(getattr(result, "message", result))
         if text and not is_capability_refusal(text):
-            workspace.write_context(text)
+            workspace.write_context(_unwrap_markdown_fence(text))
             workspace.clear_last_turn_checkpoint()
     except Exception as e:
         logger.debug("Background context update failed: %s", e)
@@ -1074,7 +1088,7 @@ def update_context_on_exit(agent, workspace: Workspace) -> None:
         raw_message = getattr(result, "message", result)
         context_text = extract_text(raw_message)
         if context_text and not is_capability_refusal(context_text):
-            workspace.write_context(context_text)
+            workspace.write_context(_unwrap_markdown_fence(context_text))
             workspace.clear_last_turn_checkpoint()
         else:
             if current_context:

@@ -13,6 +13,8 @@ All notable changes to blueclaw will be documented in this file.
   it was answering and disown its own correct reply.
 - Traces from long-lived sessions (terminal, HTTP, Kampung) now record the
   tokens and cost of that turn only, instead of the running session total.
+- `CONTEXT.md` is no longer saved wrapped in a ```` ```markdown ```` code fence
+  when the model returns one.
 
 ## [3.1.0] - 2026-11-28
 

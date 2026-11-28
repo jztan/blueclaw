@@ -120,6 +120,9 @@ class ObserverHooks(HookProvider):
         # Start of the model call in flight (time.monotonic()); model calls
         # within one agent are sequential.
         self._model_t0: float | None = None
+        # Steps are numbered when they start. Tools from one model response can
+        # run concurrently, so len(trace_steps) is not a safe next index.
+        self._next_step_index = 1
         self.mcp_clients: list = []  # Track MCP clients for cleanup
         self.kampung = None  # TurnRecorder, set by the REPL when Kampung is on
 
@@ -204,7 +207,8 @@ class ObserverHooks(HookProvider):
                 )
             return
 
-        step_index = len(self.trace_steps) + 1
+        step_index = self._next_step_index
+        self._next_step_index += 1
         input_summary = _summarize_input(tool_input)
         self._step_starts[tool_id] = (time.time(), step_index, input_summary)
 
@@ -231,11 +235,13 @@ class ObserverHooks(HookProvider):
         output_chars = _count_result_chars(event.result)
 
         start_ts = 0.0
-        step_index = len(self.trace_steps) + 1
         input_summary: dict = {}
 
         if tool_id in self._step_starts:
             start_ts, step_index, input_summary = self._step_starts.pop(tool_id)
+        else:  # no matching start (e.g. after a reset): number it now
+            step_index = self._next_step_index
+            self._next_step_index += 1
 
         end_ts = time.time()
         elapsed = end_ts - start_ts if start_ts else 0.0
@@ -451,6 +457,7 @@ class ObserverHooks(HookProvider):
         self.tools_called.clear()
         self.trace_steps.clear()
         self._step_starts.clear()
+        self._next_step_index = 1
         self._cancelled = False
         self._last_esc = 0.0
 

@@ -36,6 +36,8 @@ All notable changes to blueclaw will be documented in this file.
   them were being saved as durable "preferences" (for example "no shell
   commands unless the user requests them"), which then reached the system
   prompt of every later turn and session.
+- Trace steps from tools that run in parallel (several tool calls in one
+  model response) now get distinct step numbers; they all shared one before.
 
 ## [3.1.0] - 2026-11-28
 

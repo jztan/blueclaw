@@ -1,0 +1,19 @@
+# Job-benchmark variant "minmask": b0 plus mask_min_chars 500 (never mask results under 500 chars).
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+context:
+  strategy: hybrid
+  mask_after: 2
+  mask_min_chars: 500
+  summarize_after: 2
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

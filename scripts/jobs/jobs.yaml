@@ -51,6 +51,17 @@ tests:
     check: python3 {spec_dir}/checks/audit.py
     runs: 4
   - goal: >-
+      start.txt names the first file of a chain of log files in logs/. Each
+      log in the chain has one line "NEXT <file>" naming the next log (the
+      last says "NEXT END") and one line "SUMMARY errors=<n>". Follow the
+      chain and write the total of the errors over all logs in the chain, as
+      a single number, to answer.txt. Read exactly one log per shell command
+      (for example `cat logs/abc123.log`); do not use a script, loop, glob or
+      grep across files.
+    fixture: fixtures/chain-big
+    check: python3 {spec_dir}/checks/chain_big.py
+    runs: 4
+  - goal: >-
       The inventory package in this folder has failing tests. Find and fix
       the bugs in the source code so that `python3 -m unittest` passes. Do not
       change the tests.

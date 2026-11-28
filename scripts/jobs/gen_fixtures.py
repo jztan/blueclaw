@@ -102,7 +102,49 @@ def audit() -> None:
     )
 
 
+def chain_big() -> None:
+    """A 20-hop chain whose files are ~6K-char logs (masking has something to save)."""
+    root = HERE / "fixtures" / "chain-big" / "logs"
+    if root.exists():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    names = set()
+    while len(names) < 80:
+        names.add("".join(rng.choices(string.ascii_lowercase + string.digits, k=6)))
+    names = sorted(names)
+    rng.shuffle(names)
+    chain_names, decoys = names[:20], names[20:]
+    levels = ["INFO", "INFO", "INFO", "DEBUG", "WARN"]
+
+    def noise(n: int) -> list[str]:
+        return [
+            f"2026-11-{rng.randint(1, 28):02d}T{rng.randint(0, 23):02d}:"
+            f"{rng.randint(0, 59):02d}:{rng.randint(0, 59):02d}Z {rng.choice(levels)}"
+            f" worker-{rng.randint(1, 9)} request id={rng.getrandbits(48):012x}"
+            f" took {rng.randint(1, 900)}ms status={rng.choice([200, 200, 201, 304])}"
+            for _ in range(n)
+        ]
+
+    total = 0
+    for i, name in enumerate(chain_names):
+        errors = rng.randint(0, 40)
+        total += errors
+        nxt = chain_names[i + 1] + ".log" if i + 1 < len(chain_names) else "END"
+        lines = noise(60)
+        lines.insert(rng.randint(5, 55), f"SUMMARY errors={errors}")
+        lines.insert(rng.randint(5, 55), f"NEXT {nxt}")
+        (root / f"{name}.log").write_text("\n".join(lines) + "\n")
+    for name in decoys:
+        lines = noise(60)
+        lines.insert(10, f"SUMMARY errors={rng.randint(0, 40)}")
+        lines.insert(30, f"NEXT {rng.choice(decoys)}.log")
+        (root / f"{name}.log").write_text("\n".join(lines) + "\n")
+    (root.parent / "start.txt").write_text(f"The chain starts at logs/{chain_names[0]}.log\n")
+    (HERE / "checks" / "chain_big_answer.txt").write_text(f"{total}\n")
+
+
 if __name__ == "__main__":
     sales()
     chain()
     audit()
+    chain_big()

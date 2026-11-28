@@ -13,6 +13,11 @@ All notable changes to blueclaw will be documented in this file.
   it was answering and disown its own correct reply.
 - Traces from long-lived sessions (terminal, HTTP, Kampung) now record the
   tokens and cost of that turn only, instead of the running session total.
+- Kampung wake turns no longer update `CONTEXT.md`, and the snapshot taken
+  after a typed turn leaves them out. Peer messages and the agent's answers to
+  them were being saved as durable "preferences" (for example "no shell
+  commands unless the user requests them"), which then reached the system
+  prompt of every later turn and session.
 
 ## [3.1.0] - 2026-11-28
 

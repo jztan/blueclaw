@@ -74,7 +74,7 @@ class TestLoadConfig:
         cfg = load_config(yaml_path)
         assert cfg.provider == "litellm"
         # Rest should be defaults
-        assert cfg.max_tokens == 4096
+        assert cfg.max_tokens == 16000
 
     def test_load_config_invalid_yaml(self, tmp_path):
         yaml_path = tmp_path / "blueclaw.yaml"
@@ -120,14 +120,14 @@ class TestLoadConfig:
         cfg_file.write_text("context:\n  strategy: mask\n  turn_keep: 2\n")
         assert load_config(cfg_file).context_turn_keep == 2
         cfg_file.write_text("context:\n  strategy: mask\n")
-        assert load_config(cfg_file).context_turn_keep == 10
+        assert load_config(cfg_file).context_turn_keep == 1000
 
     def test_model_max_tokens_from_yaml(self, tmp_path):
         cfg_file = tmp_path / "blueclaw.yaml"
         cfg_file.write_text("model:\n  model_id: m\n  max_tokens: 16000\n")
         assert load_config(cfg_file).max_tokens == 16000
         cfg_file.write_text("model:\n  model_id: m\n")
-        assert load_config(cfg_file).max_tokens == 4096
+        assert load_config(cfg_file).max_tokens == 16000
 
     def test_context_defaults_without_yaml_section(self, tmp_path):
         cfg_file = tmp_path / "blueclaw.yaml"
@@ -187,7 +187,9 @@ class TestBuildModel:
                 cfg = SessionConfig(provider="anthropic", model_id="claude-sonnet-4-6")
                 build_model(cfg)
                 mock_cls.assert_called_once_with(
-                    model_id="claude-sonnet-4-6", max_tokens=4096
+                    model_id="claude-sonnet-4-6",
+                    max_tokens=16000,
+                    params={"cache_control": {"type": "ephemeral"}},
                 )
 
     def test_build_model_ollama(self):

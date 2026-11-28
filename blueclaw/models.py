@@ -128,10 +128,12 @@ class SessionConfig(BaseModel):
 
     provider: str = "anthropic"
     model_id: str = "claude-sonnet-4-6"
-    max_tokens: int = 4096
+    # 16000: Haiku 5.5 thinks before answering, and 4096 made long answers
+    # fail with MaxTokensReachedException (job benchmark, round 2/3).
+    max_tokens: int = 16000
     # Anthropic only: send top-level cache_control so the API caches the
     # prompt prefix (system prompt, tools, history) between model calls.
-    prompt_cache: bool = False
+    prompt_cache: bool = True
     # Tool calls allowed in one turn before it is stopped (None = unlimited).
     max_tool_calls: int | None = 150
     workspace_path: Path = Path.home() / "blueclaw" / "workspace"
@@ -143,9 +145,12 @@ class SessionConfig(BaseModel):
     context_mask_after: int = 10
     context_summarize_after: int | None = None
     # Tool results the running turn always keeps visible (masking floor).
-    context_turn_keep: int = 10
+    # Default 1000 (more than max_tool_calls): never mask the running turn.
+    # In-turn masking lost facts the agent needed later and defeated prompt
+    # caching; earlier turns are still masked after mask_after.
+    context_turn_keep: int = 1000
     # Tool results shorter than this are never masked (0 = mask any size).
-    context_mask_min_chars: int = 0
+    context_mask_min_chars: int = 500
     max_concurrent_runs: int = 4
     sandbox: SandboxConfig = SandboxConfig()
     bridges: dict = Field(default_factory=dict)

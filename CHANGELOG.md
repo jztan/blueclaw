@@ -4,6 +4,16 @@ All notable changes to blueclaw will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- New defaults from the job benchmark (7 real jobs, 4 runs each, plus a
+  Kampung session): the running turn is never masked (`context.turn_keep`
+  1000; earlier turns are still masked after `mask_after`); tool results
+  under 500 characters are never masked (`context.mask_min_chars`); Anthropic
+  prompt caching is on (`model.prompt_cache`); the output cap is 16000 tokens
+  (`model.max_tokens`). Masking inside a turn lost facts the agent needed
+  later and defeated prompt caching; between turns it still keeps long
+  sessions out of the higher-priced long-prompt tier.
+
 ### Added
 - `context.mask_min_chars` keeps tool results shorter than this visible when
   masking (default 0: mask any size).

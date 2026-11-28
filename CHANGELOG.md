@@ -13,6 +13,11 @@ All notable changes to blueclaw will be documented in this file.
   it was answering and disown its own correct reply.
 - Traces from long-lived sessions (terminal, HTTP, Kampung) now record the
   tokens and cost of that turn only, instead of the running session total.
+- A Kampung peer's `ask` message now always gets a reply, including when
+  BlueClaw decides not to do what it asks. The wake prompt asked it to answer
+  messages that "ask something", so a task phrased as a request ("create a
+  file ...") was declined in silence and the sender could not tell a refusal
+  from a hung agent.
 
 ## [3.1.0] - 2026-11-28
 

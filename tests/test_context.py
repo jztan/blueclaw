@@ -51,13 +51,18 @@ def _make_assistant_text(text="response"):
 
 
 def _build_conversation(n):
-    """Build n tool-use/tool-result pairs with bookend text messages."""
+    """Build a finished turn of n tool calls, followed by the next user turn.
+
+    The trailing user text makes the n calls a completed earlier turn, so
+    normal mask_after rules apply to them (the running turn is clamped).
+    """
     msgs = [_make_user_text("start")]
     for i in range(n):
         tid = f"t{i}"
         msgs.append(_make_tool_use(tool_id=tid, name=f"tool_{i}"))
         msgs.append(_make_tool_result(tool_id=tid, text=f"result_{i} " * 50))
     msgs.append(_make_assistant_text("done"))
+    msgs.append(_make_user_text("next"))
     return msgs
 
 
@@ -214,6 +219,7 @@ class TestObservationMasking:
             ),
             _make_tool_use("recent"),
             _make_tool_result("recent", "recent output"),
+            _make_user_text("next turn"),
         ]
 
         mgr.apply_management(agent)
@@ -239,12 +245,15 @@ class TestObservationMasking:
             _make_tool_result("old", "plain result"),
             _make_tool_use("recent"),
             _make_tool_result("recent", "recent output"),
+            _make_user_text("next turn"),
         ]
 
         mgr.apply_management(agent)
 
         masked = agent.messages[2]["content"][0]["toolResult"]["content"][0]["text"]
-        assert masked == "[output omitted -- 12 chars]"
+        assert masked == (
+            "[output omitted -- 12 chars; you already saw this output and used it]"
+        )
 
 
 # --- reduce_context ---
@@ -330,3 +339,158 @@ class TestBeforeModelCallHook:
         registry.add_callback.assert_any_call(
             BeforeModelCallEvent, mgr._on_before_model_call
         )
+
+
+# --- Kampung wake turns: the inbox result is the turn's task ---
+
+
+class TestInboxResultsStayVisible:
+    def test_inbox_result_is_never_masked(self):
+        """A 3-step wake turn (inbox, tool, send) must keep the message text.
+
+        Masking it made the model decide it never read the message and
+        disown its own correct reply (experiment trace 20261128-103229-22bc).
+        """
+        mgr = ObservationMaskingManager(mask_after=2)
+        agent = MagicMock()
+        agent.messages = [
+            _make_user_text("1 Kampung message(s) waiting."),
+            _make_tool_use("i", name="inbox"),
+            _make_tool_result("i", text='{"messages":[{"body":"run pwd"}]}'),
+            _make_tool_use("s", name="shell_command"),
+            _make_tool_result("s", text="/workspace\n"),
+            _make_tool_use("r", name="send"),
+            _make_tool_result("r", text='{"id":"msg_1"}'),
+        ]
+        mgr.apply_management(agent)
+        inbox = agent.messages[2]["content"][0]["toolResult"]["content"][0]["text"]
+        assert inbox == '{"messages":[{"body":"run pwd"}]}'
+
+    def test_inbox_result_survives_aggressive_reduce(self):
+        mgr = ObservationMaskingManager(mask_after=2)
+        mgr._summarizer = MagicMock()
+        agent = MagicMock()
+        agent.messages = [
+            _make_user_text("wake"),
+            _make_tool_use("i", name="inbox"),
+            _make_tool_result("i", text="message body"),
+            _make_tool_use("s", name="shell_command"),
+            _make_tool_result("s", text="big output " * 100),
+            _make_tool_use("r", name="send"),
+            _make_tool_result("r", text="sent"),
+        ]
+        mgr.reduce_context(agent)
+        inbox = agent.messages[2]["content"][0]["toolResult"]["content"][0]["text"]
+        assert inbox == "message body"
+        shell = agent.messages[4]["content"][0]["toolResult"]["content"][0]["text"]
+        assert shell.startswith("[output omitted")
+
+    def test_placeholder_says_output_was_already_seen(self):
+        mgr = ObservationMaskingManager(mask_after=1)
+        agent = MagicMock()
+        agent.messages = _build_conversation(2)
+        mgr.apply_management(agent)
+        masked = agent.messages[2]["content"][0]["toolResult"]["content"][0]["text"]
+        assert masked.startswith("[output omitted -- ")
+        assert "already saw" in masked
+
+
+# --- Running-turn clamp ---
+
+
+def _pairs(prefix, n, name="shell_command"):
+    out = []
+    for i in range(n):
+        tid = f"{prefix}{i}"
+        out.append(_make_tool_use(tool_id=tid, name=name))
+        out.append(_make_tool_result(tool_id=tid, text=f"{tid} output " * 10))
+    return out
+
+
+class TestRunningTurnClamp:
+    def test_three_step_turn_keeps_all_results(self):
+        mgr = ObservationMaskingManager(mask_after=2)
+        agent = MagicMock()
+        agent.messages = [_make_user_text("wake")] + _pairs("a", 3)
+        mgr.apply_management(agent)
+        assert _count_masked(agent.messages) == 0
+
+    def test_previous_turn_masked_at_next_turn(self):
+        mgr = ObservationMaskingManager(mask_after=2)
+        agent = MagicMock()
+        agent.messages = (
+            [_make_user_text("turn 1")]
+            + _pairs("a", 3)
+            + [_make_assistant_text("done"), _make_user_text("turn 2")]
+            + _pairs("b", 1)
+        )
+        mgr.apply_management(agent)
+        # earlier turns follow mask_after across turns: a2 is still one of
+        # the last 2 tool calls, a0 and a1 are masked
+        assert _count_masked(agent.messages) == 2
+        last = agent.messages[-1]["content"][0]["toolResult"]["content"][0]["text"]
+        assert not last.startswith("[output omitted")
+
+    def test_long_turn_still_masked_past_floor(self):
+        mgr = ObservationMaskingManager(mask_after=2)
+        agent = MagicMock()
+        agent.messages = [_make_user_text("long task")] + _pairs("a", 15)
+        mgr.apply_management(agent)
+        assert _count_masked(agent.messages) == 5
+
+    def test_default_window_unchanged_for_long_turn(self):
+        mgr = ObservationMaskingManager(mask_after=10)
+        agent = MagicMock()
+        agent.messages = [_make_user_text("long task")] + _pairs("a", 15)
+        mgr.apply_management(agent)
+        assert _count_masked(agent.messages) == 5
+
+    def test_no_user_text_falls_back(self):
+        mgr = ObservationMaskingManager(mask_after=2)
+        agent = MagicMock()
+        agent.messages = _pairs("a", 5)
+        mgr.apply_management(agent)
+        assert _count_masked(agent.messages) == 3
+
+    def test_mixed_user_message_counts_as_turn_start(self):
+        mgr = ObservationMaskingManager(mask_after=2)
+        agent = MagicMock()
+        first = _pairs("a", 3)
+        mixed = first[-1]
+        mixed["content"].append({"text": "next question"})
+        agent.messages = [_make_user_text("turn 1")] + first + _pairs("b", 3)
+        mgr.apply_management(agent)
+        # turn 1 results before the mixed message are masked; a2 (inside
+        # the mixed message) and turn-2 results stay visible
+        assert _count_masked(agent.messages) == 2
+
+    def test_orphan_tool_result_is_maskable(self):
+        """A result whose toolUse was summarized away is masked normally."""
+        mgr = ObservationMaskingManager(mask_after=1)
+        agent = MagicMock()
+        agent.messages = [
+            _make_user_text("note"),
+            _make_tool_result("gone", text="orphan output"),
+            _make_tool_use("t1"),
+            _make_tool_result("t1", text="recent"),
+            _make_user_text("next turn"),
+        ]
+        mgr.apply_management(agent)
+        orphan = agent.messages[1]["content"][0]["toolResult"]["content"][0]["text"]
+        assert orphan.startswith("[output omitted")
+
+    def test_prefixed_inbox_tool_is_never_masked(self):
+        """Matches the Kampung recorder's name rule (e.g. kampung_inbox)."""
+        mgr = ObservationMaskingManager(mask_after=1)
+        agent = MagicMock()
+        agent.messages = [
+            _make_user_text("wake"),
+            _make_tool_use("i", name="kampung_inbox"),
+            _make_tool_result("i", text="the task"),
+            _make_tool_use("t", name="shell_command"),
+            _make_tool_result("t", text="recent"),
+            _make_user_text("next turn"),
+        ]
+        mgr.apply_management(agent)
+        inbox = agent.messages[2]["content"][0]["toolResult"]["content"][0]["text"]
+        assert inbox == "the task"

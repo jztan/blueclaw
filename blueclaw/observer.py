@@ -446,6 +446,22 @@ class ObserverHooks(HookProvider):
         self._last_esc = 0.0
 
 
+def invocation_usage(metrics) -> dict:
+    """Token usage of the latest agent() call only.
+
+    Strands' accumulated_usage grows for the life of the Agent, and
+    long-lived sessions (terminal, HTTP, Kampung) reuse one agent, so it
+    over-reports every turn after the first. Strands also tracks usage per
+    invocation (reset at the start of each call); prefer that.
+    """
+    latest = getattr(metrics, "latest_agent_invocation", None)
+    usage = getattr(latest, "usage", None)
+    if isinstance(usage, dict):
+        return usage
+    usage = getattr(metrics, "accumulated_usage", None)
+    return usage if isinstance(usage, dict) else {}
+
+
 _SANDBOX_METADATA: dict[str, str | None] | None = None
 
 

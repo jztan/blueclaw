@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from rich.console import Console
 from strands.hooks import (
+    BeforeInvocationEvent,
     AfterModelCallEvent,
     AfterToolCallEvent,
     BeforeModelCallEvent,
@@ -119,6 +120,10 @@ class ObserverHooks(HookProvider):
         self._step_starts: dict[str, tuple[float, int, dict]] = {}
         self.mcp_clients: list = []  # Track MCP clients for cleanup
         self.kampung = None  # TurnRecorder, set by the REPL when Kampung is on
+        # Strands usage at the start of the current agent() call. The SDK
+        # accumulates usage for the life of the Agent, and long-lived
+        # sessions reuse one agent, so traces record the delta from here.
+        self.usage_baseline: dict = {}
 
     def register_hooks(self, registry: HookRegistry, **kwargs: Any) -> None:
         registry.add_callback(BeforeToolCallEvent, self.before_tool)
@@ -126,6 +131,25 @@ class ObserverHooks(HookProvider):
         registry.add_callback(BeforeModelCallEvent, self.before_model)
         registry.add_callback(AfterModelCallEvent, self.after_model)
         registry.add_callback(MessageAddedEvent, self.on_message_added)
+        registry.add_callback(BeforeInvocationEvent, self.before_invocation)
+
+    # --- Per-turn usage ---
+
+    def before_invocation(self, event: BeforeInvocationEvent) -> None:
+        metrics = getattr(event.agent, "event_loop_metrics", None)
+        usage = getattr(metrics, "accumulated_usage", None)
+        self.usage_baseline = dict(usage) if isinstance(usage, dict) else {}
+
+    def turn_usage(self, usage: dict) -> dict:
+        """Usage since the current turn started (numeric keys, floored at 0)."""
+        out = {}
+        for key, value in usage.items():
+            base = self.usage_baseline.get(key, 0)
+            if isinstance(value, (int, float)) and isinstance(base, (int, float)):
+                out[key] = max(0, value - base)
+            else:
+                out[key] = value
+        return out
 
     # --- Escape detection ---
 

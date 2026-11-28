@@ -249,6 +249,9 @@ def _partial_trace_and_record(
     usage_complete: bool,
 ) -> tuple[RunTrace, RunRecord]:
     usage = _observed_usage(agent)
+    turn_usage = getattr(observer, "turn_usage", None)
+    if callable(turn_usage):
+        usage = turn_usage(usage)
     tokens = usage.get("totalTokens", 0)
     trace = RunTrace(
         run_id=run_id,

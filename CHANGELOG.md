@@ -4,6 +4,16 @@ All notable changes to blueclaw will be documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+- Observation masking no longer hides the running turn's own results: the
+  turn keeps at least its last 10 tool calls (or `mask_after`, if larger)
+  visible, while earlier turns are masked as before. Kampung `inbox` results
+  are never masked, and the placeholder now says the output was already seen.
+  Previously a short turn under a small `mask_after` could lose the message
+  it was answering and disown its own correct reply.
+- Traces from long-lived sessions (terminal, HTTP, Kampung) now record the
+  tokens and cost of that turn only, instead of the running session total.
+
 ## [3.1.0] - 2026-11-28
 
 ### Added

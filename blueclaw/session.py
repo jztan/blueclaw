@@ -470,6 +470,9 @@ def build_trace_and_record(
     Pure function — no side effects.
     """
     usage = result.metrics.accumulated_usage
+    turn_usage = getattr(observer, "turn_usage", None)
+    if callable(turn_usage) and isinstance(usage, dict):
+        usage = turn_usage(usage)
     input_tokens = usage.get("inputTokens", 0)
     output_tokens = usage.get("outputTokens", 0)
     total_tokens = usage.get("totalTokens", 0)

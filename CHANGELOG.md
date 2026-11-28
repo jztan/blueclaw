@@ -13,6 +13,10 @@ All notable changes to blueclaw will be documented in this file.
   it was answering and disown its own correct reply.
 - Traces from long-lived sessions (terminal, HTTP, Kampung) now record the
   tokens and cost of that turn only, instead of the running session total.
+- `model.after` events in `events.jsonl` now carry the model call's real
+  duration. Strands' Anthropic provider always reports a latency of 0, so
+  every call showed `duration_ms: 0`; BlueClaw now times the call itself when
+  the provider gives no figure.
 
 ## [3.1.0] - 2026-11-28
 

@@ -27,13 +27,28 @@ tests:
     fixture: fixtures/data-report
     check: python3 {spec_dir}/checks/report_json.py {spec_dir}/fixtures/data-report/sales.csv
     runs: 4
+  # Masking stress tests: one file per tool call is required on purpose, so
+  # the turn is long (16+ calls) and early results are needed at the end.
   - goal: >-
       start.txt tells you where a chain of files starts in hunt/. Each file in
       the chain has a fragment and the name of the next file; the last one
       says "next: END". Follow the chain and write all fragments, in order,
-      separated by single spaces, to answer.txt.
-    fixture: fixtures/chain-long
+      separated by single spaces, to answer.txt. Read exactly one file per
+      shell command (for example `cat hunt/abc123.txt`); do not use a script,
+      loop or glob to read several files at once.
+    fixture: fixtures/chain-stepwise
     check: python3 {spec_dir}/checks/chain.py
+    runs: 4
+  - goal: >-
+      services/ holds one .ini file per service. Find every service that
+      shares its port with another service, and every service with debug =
+      true. Write audit.txt with exactly two lines: "conflicts: " followed by
+      the conflicting service names, and "debug: " followed by the debug
+      service names, each list sorted and comma-separated. You may list the
+      directory, but read exactly one .ini file per shell command; do not use
+      a script, loop, glob or grep across files.
+    fixture: fixtures/audit-stepwise
+    check: python3 {spec_dir}/checks/audit.py
     runs: 4
   - goal: >-
       The inventory package in this folder has failing tests. Find and fix

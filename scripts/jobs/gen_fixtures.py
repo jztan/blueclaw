@@ -40,7 +40,7 @@ def sales() -> None:
 
 
 def chain() -> None:
-    hunt = HERE / "fixtures" / "chain-long" / "hunt"
+    hunt = HERE / "fixtures" / "chain-stepwise" / "hunt"
     if hunt.exists():
         shutil.rmtree(hunt)
     hunt.mkdir(parents=True)
@@ -72,6 +72,37 @@ def chain() -> None:
     (HERE / "checks" / "chain_answer.txt").write_text(" ".join(answer) + "\n")
 
 
+def audit() -> None:
+    root = HERE / "fixtures" / "audit-stepwise" / "services"
+    if root.exists():
+        shutil.rmtree(root)
+    root.mkdir(parents=True)
+    names = [
+        "auth", "billing", "catalog", "checkout", "email", "events", "gateway",
+        "images", "inventory", "ledger", "metrics", "notify", "orders", "payments",
+        "profile", "search", "sessions", "shipping", "tax", "uploads",
+    ]
+    ports = {n: 8000 + i for i, n in enumerate(names)}
+    for a, b in (("catalog", "search"), ("ledger", "tax"), ("images", "uploads")):
+        ports[b] = ports[a]
+    debug = {n for n in names if rng.random() < 0.3}
+    for n in names:
+        (root / f"{n}.ini").write_text(
+            f"[service]\nname = {n}\nport = {ports[n]}\n"
+            f"debug = {'true' if n in debug else 'false'}\n"
+            f"owner = team-{rng.choice(['red', 'blue', 'green'])}\n"
+        )
+    by_port: dict[int, list[str]] = {}
+    for n, p in ports.items():
+        by_port.setdefault(p, []).append(n)
+    conflicts = sorted(n for group in by_port.values() if len(group) > 1 for n in group)
+    (HERE / "checks" / "audit_answer.txt").write_text(
+        "conflicts: " + ", ".join(conflicts) + "\n"
+        "debug: " + ", ".join(sorted(debug)) + "\n"
+    )
+
+
 if __name__ == "__main__":
     sales()
     chain()
+    audit()

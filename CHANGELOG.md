@@ -4,6 +4,8 @@ All notable changes to blueclaw will be documented in this file.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-11-28
+
 ### Added
 - Kampung peer support: the interactive session can join Kampung via a
   `kampung:` block in `blueclaw.yaml` (off by default), wakes on incoming mail,

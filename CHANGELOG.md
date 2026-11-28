@@ -38,6 +38,8 @@ All notable changes to blueclaw will be documented in this file.
   prompt of every later turn and session.
 - Trace steps from tools that run in parallel (several tool calls in one
   model response) now get distinct step numbers; they all shared one before.
+- `CONTEXT.md` is no longer saved wrapped in a ```` ```markdown ```` code fence
+  when the model returns one.
 
 ## [3.1.0] - 2026-11-28
 

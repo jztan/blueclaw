@@ -11,6 +11,10 @@ All notable changes to blueclaw will be documented in this file.
   counts, is kept with its artifacts.
 
 ### Fixed
+- `blueclaw test` runs now save oversized tool outputs where the agent can
+  read them back, as the REPL does. The eval capture sat outside the
+  workspace layout the output store accepts, so those outputs were only cut
+  to head and tail, and evals measured a different path from production.
 - Observation masking no longer hides the running turn's own results: the
   turn keeps at least its last 10 tool calls (or `mask_after`, if larger)
   visible, while earlier turns are masked as before. Kampung `inbox` results

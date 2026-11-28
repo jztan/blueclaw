@@ -543,7 +543,7 @@ def test_finalize_sets_kampung_messages(fake_session):
     from blueclaw.runner import finalize
 
     config, workspace = fake_session
-    msgs = [{"id": "msg_0195f3a1", "body": "hi"}]
+    msgs = [{"id": "msg_0195f3a1", "from": "laptop/api#3f", "reply_to": None}]
     with patch("blueclaw.runner.create_agent", return_value=_fake_agent_factory()):
         with runner_session(config, workspace, model=MagicMock()) as ctx:
             now = datetime.now(timezone.utc)

@@ -22,8 +22,15 @@ from blueclaw.runner import RunnerCtx
 from blueclaw.workspace import Workspace
 
 ADDRESS = "[kampung] reachable as kmac/blueclaw-agent#3f"
-NUDGE = "2 Kampung message(s) waiting. Call the kampung inbox tool to read them."
-RETRY = "You have 2 unread Kampung message(s). Call the kampung inbox tool now."
+NUDGE = (
+    "2 Kampung message(s) waiting. Call the kampung inbox tool with no arguments"
+    " to read them, then answer each one that asks something with the kampung"
+    " send tool, reply_to set to its id."
+)
+RETRY = (
+    "You have 2 unread Kampung message(s). Call the kampung inbox tool now with"
+    " no arguments, then answer each ask with send and reply_to set to its id."
+)
 
 
 def _inbox(*ids, body="fix the build"):
@@ -583,8 +590,8 @@ def test_no_followup_for_reported_mail_but_newer_mail_follows_up(harness):
     harness.agent.behaviours = [_answer, _answer, _answer, _answer, _answer]
     harness.run([wake, "one", "two"])
     inputs = [c[0] for c in harness.agent.calls]
-    retry3 = "You have 3 unread Kampung message(s). Call the kampung inbox tool now."
-    nudge3 = "3 Kampung message(s) waiting. Call the kampung inbox tool to read them."
+    retry3 = RETRY.replace("You have 2", "You have 3")
+    nudge3 = NUDGE.replace("2 Kampung", "3 Kampung")
     assert inputs == [NUDGE, RETRY, "one", "two", nudge3, retry3]
 
 
@@ -624,3 +631,97 @@ def test_human_turn_failure_is_swallowed(harness, monkeypatch):
             t.join(0.5)
     assert hooked == []
     assert [c[0] for c in harness.agent.calls] == ["hello", "again"]
+
+
+READ_FAILED = "[kampung] mail read but the turn failed"
+
+
+def test_wake_turn_that_read_mail_then_errored_says_so(harness):
+    def reads_then_raises(ctx, _input):
+        ctx.observer.kampung.on_tool_result("inbox", _inbox("msg_a"))
+        raise RuntimeError("model exploded")
+
+    def wake():
+        FakeWatcher.instances[0].deliver(_mail())
+        return _wake()
+
+    harness.agent.behaviours = [reads_then_raises]
+    harness.run([wake])
+    assert READ_FAILED in harness.text()
+    assert "mail not read" not in harness.text()
+
+
+def test_wake_turn_that_read_mail_then_timed_out_says_so(harness):
+    harness.config.kampung.wake_turn_timeout_minutes = 0.0005  # 30 ms
+
+    def reads_then_blocks(ctx, _input):
+        ctx.observer.kampung.on_tool_result("inbox", _inbox("msg_a"))
+        assert ctx.cancellation.event.wait(5), "deadline never fired"
+        return _Result(stop_reason="cancelled")
+
+    def wake():
+        FakeWatcher.instances[0].deliver(_mail())
+        return _wake()
+
+    harness.agent.behaviours = [reads_then_blocks]
+    harness.run([wake])
+    assert len(harness.agent.calls) == 1  # read, so no retry
+    assert _history(harness)[0].termination_reason == "kampung_timeout"
+    assert READ_FAILED in harness.text()
+
+
+def test_wake_turn_that_read_mail_and_finished_is_quiet(harness):
+    def wake():
+        FakeWatcher.instances[0].deliver(_mail())
+        return _wake()
+
+    harness.agent.behaviours = [_reads_inbox("msg_a")]
+    harness.run([wake])
+    assert READ_FAILED not in harness.text()
+
+
+def test_wake_with_empty_inbox_read_retries_and_keeps_marker(harness):
+    def reads_nothing(ctx, _input):
+        empty = {"messages": [], "more": 1}
+        ctx.observer.kampung.on_tool_result(
+            "inbox", {"status": "success", "content": [{"text": json.dumps(empty)}]}
+        )
+        return _Result()
+
+    def wake():
+        FakeWatcher.instances[0].deliver(_mail())
+        return _wake()
+
+    harness.agent.behaviours = [reads_nothing, _reads_inbox("msg_a", "msg_b")]
+    harness.run([wake])
+    assert [c[0] for c in harness.agent.calls] == [NUDGE, RETRY]
+    assert "mail not read" not in harness.text()
+
+
+def test_adapter_start_failure_falls_back_to_kampung_off(harness, monkeypatch):
+    import blueclaw.runner as runner_mod
+
+    working = runner_mod.runner_session
+    entries = []
+
+    @contextlib.contextmanager
+    def picky_runner_session(config, workspace, model, **kwargs):
+        entries.append(kwargs.get("extra_mcp"))
+        if kwargs.get("extra_mcp"):
+            raise RuntimeError("kampung-mcp adapter exited")
+        with working(config, workspace, model, **kwargs) as ctx:
+            yield ctx
+
+    monkeypatch.setattr(runner_mod, "runner_session", picky_runner_session)
+    monkeypatch.setattr(
+        session_mod,
+        "PromptSession",
+        lambda: type("P", (), {"prompt": lambda _s, m: FakeWaker.prompt(None, m)})(),
+    )
+    harness.run(["hello"])
+    assert entries == [["kampung-spec"], None]
+    assert "[kampung] off: adapter failed to start" in harness.text()
+    assert "session error" not in harness.text()
+    assert harness.events.index("close") < harness.events.index("mcp_cleanup")
+    assert [c[0] for c in harness.agent.calls] == ["hello"]
+    assert "peek" not in harness.events  # no follow-up: kampung is off

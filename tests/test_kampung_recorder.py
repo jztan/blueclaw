@@ -117,3 +117,33 @@ def test_prefixed_tool_names_recognised():
     r.on_tool_result("other_inbox_x", _res({"messages": [_msg("z")]}))
     assert r.inbox_ok and len(r.messages) == 1
     assert r.held == [("t", "r")]
+
+
+def test_kampung_messages_are_id_from_reply_to_only():
+    r = _rec()
+    r.on_tool_result(
+        "inbox", _res({"messages": [_msg("a", reply_to="msg_z", extra="x")]})
+    )
+    assert r.kampung_messages() == [
+        {"id": "msg_a", "from": "laptop/api#3f", "reply_to": "msg_z"}
+    ]
+    # the body still feeds the goal
+    assert r.goal("x") == "kampung laptop/api#3f msg_a: fix the build"
+
+
+def test_empty_inbox_read_is_not_ok():
+    r = _rec()
+    out = r.on_tool_result("inbox", _res({"messages": [], "more": 1}))
+    assert out is None
+    assert not r.inbox_ok
+    assert r.kampung_messages() is None
+    r.on_tool_result("inbox", _res({"messages": [_msg("a")]}))
+    assert r.inbox_ok
+
+
+def test_inbox_with_malformed_entries_is_not_recognised():
+    for msgs in (["not a dict"], [_msg("a"), 5], [{"id": "msg_a"}], [{"from": "x"}]):
+        r = _rec()
+        assert r.on_tool_result("inbox", _res({"messages": msgs})) is None
+        assert not r.inbox_ok
+        assert r.kampung_messages() is None

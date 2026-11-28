@@ -728,7 +728,7 @@ def test_run_trace_accepts_conversation_id():
 
 def test_record_and_trace_carry_kampung_messages():
     ts = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    msgs = [{"id": "msg_0195f3a1", "from": "laptop/api#3f", "body": "hi"}]
+    msgs = [{"id": "msg_0195f3a1", "from": "laptop/api#3f", "reply_to": None}]
     plain = RunRecord(ts=ts, goal="g", tools=[], tokens=1)
     assert plain.kampung_messages is None
     rec = RunRecord(ts=ts, goal="g", tools=[], tokens=1, kampung_messages=msgs)

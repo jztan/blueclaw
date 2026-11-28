@@ -671,11 +671,18 @@ class BackgroundContextUpdater:
             self._thread.join(timeout=timeout)
 
 
-_NUDGE = "{n} Kampung message(s) waiting. Call the kampung inbox tool to read them."
+_NUDGE = (
+    "{n} Kampung message(s) waiting. Call the kampung inbox tool with no arguments"
+    " to read them, then answer each one that asks something with the kampung"
+    " send tool, reply_to set to its id."
+)
 _RETRY_NUDGE = (
-    "You have {n} unread Kampung message(s). Call the kampung inbox tool now."
+    "You have {n} unread Kampung message(s). Call the kampung inbox tool now with"
+    " no arguments, then answer each ask with send and reply_to set to its id."
 )
 _NOT_READ = "[kampung] mail not read after a retry; it stays in the inbox"
+_READ_FAILED = "[kampung] mail read but the turn failed"
+_ADAPTER_FAILED = "[kampung] off: adapter failed to start"
 
 
 def _say(console: Console, line: str) -> None:
@@ -798,12 +805,15 @@ def _wake_cycle(
         return  # the mail went away since it was seen; nothing to wake for
     _say(console, f"[kampung] {n} message(s) waiting, waking")
     try:
-        run_turn(_NUDGE.format(n=n), wake=True)
+        ok = run_turn(_NUDGE.format(n=n), wake=True)
         if not recorder.inbox_ok:
-            run_turn(_RETRY_NUDGE.format(n=state.wakeable or n), wake=True)
-            if not recorder.inbox_ok:
-                _say(console, _NOT_READ)
-                logger.warning(_NOT_READ)
+            ok = run_turn(_RETRY_NUDGE.format(n=state.wakeable or n), wake=True)
+        if not recorder.inbox_ok:
+            _say(console, _NOT_READ)
+            logger.warning(_NOT_READ)
+        elif not ok:
+            _say(console, _READ_FAILED)
+            logger.warning(_READ_FAILED)
     finally:
         state.mark_handled(target)
 
@@ -833,6 +843,8 @@ def _run_one_turn(
     stats: _ChatStats | None = None,
 ) -> bool:
     """Run one agent turn and persist it; True when it finished without error.
+
+    A wake turn stopped by its deadline counts as an error (False).
 
     `lessons_goal` is the text lessons are matched against (None skips the
     prepend, as for Kampung nudges). Wake turns run with scripted approval
@@ -941,7 +953,7 @@ def _run_one_turn(
                 if cm is not None and hasattr(cm, "reset_metrics"):
                     cm.reset_metrics()
                 ctx.observer.reset()
-                ok = True
+                ok = reason != "kampung_timeout"
             except Exception as exc:
                 end_time = datetime.now(timezone.utc)
                 console.print(f"[red]agent error:[/red] {exc}")
@@ -1019,8 +1031,8 @@ def run_chat_loop(
     sighup = _install_sighup() if kampung is not None else (False, None)
     wake_timeout_s = config.kampung.wake_turn_timeout_minutes * 60
 
-    try:
-        with runner_session(
+    def open_runner(extra_mcp):
+        return runner_session(
             config,
             workspace,
             model,
@@ -1029,8 +1041,24 @@ def run_chat_loop(
             scripted=scripted,
             observer_console=console,
             observer_quiet=False,
-            extra_mcp=kampung.link.extra_mcp() if kampung is not None else None,
-        ) as ctx:
+            extra_mcp=extra_mcp,
+        )
+
+    try:
+        with contextlib.ExitStack() as stack:
+            try:
+                extra = kampung.link.extra_mcp() if kampung is not None else None
+                ctx = stack.enter_context(open_runner(extra))
+            except Exception as e:
+                if kampung is None:
+                    raise
+                # Strands starts MCP tools when it builds the Agent, so a
+                # broken kampung-mcp adapter fails here: carry on without it.
+                logger.warning("kampung adapter failed to start: %s", e)
+                kampung.stop()
+                kampung = None
+                _say(console, _ADAPTER_FAILED)
+                ctx = stack.enter_context(open_runner(None))
             updater = BackgroundContextUpdater(model, workspace) if model else None
             recorder = kampung.recorder if kampung is not None else None
             if recorder is not None:

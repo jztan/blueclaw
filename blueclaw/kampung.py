@@ -177,6 +177,8 @@ class KampungLink:
             return ""
 
     def _register(self) -> None:
+        if self._closed:
+            return  # a late peek must not revive a session the REPL ended
         body: dict[str, Any] = {
             "agent": "other",
             "hooks": True,
@@ -539,6 +541,16 @@ def _is_tool(name: str, wanted: str) -> bool:
     return name == wanted or name.endswith("_" + wanted)
 
 
+def _inbox_messages(data: dict) -> list[dict] | None:
+    """The messages of a Kampung inbox reply, or None if it isn't one."""
+    msgs = data.get("messages")
+    if "error" in data or not isinstance(msgs, list):
+        return None
+    if not all(isinstance(m, dict) and "id" in m and "from" in m for m in msgs):
+        return None
+    return msgs
+
+
 class TurnRecorder:
     """Watches Kampung inbox/send results during one agent turn."""
 
@@ -561,9 +573,8 @@ class TurnRecorder:
     ) -> str | None:
         """Record a result; return extra text to append to it, if any."""
         if _is_tool(tool_name, "inbox"):
-            data = _result_payload(result)
-            msgs = data.get("messages")
-            if "error" in data or not isinstance(msgs, list):
+            msgs = _inbox_messages(_result_payload(result))
+            if not msgs:  # an empty read (e.g. limit=0) leaves the mail unread
                 return None
             self.inbox_ok = True
             for m in msgs:
@@ -599,4 +610,7 @@ class TurnRecorder:
         return text + (f" (+{extra} more)" if extra else "")
 
     def kampung_messages(self) -> list[dict] | None:
-        return list(self.messages) if self.messages else None
+        """What the run log keeps per message: {id, from, reply_to}."""
+        if not self.messages:
+            return None
+        return [{k: m[k] for k in ("id", "from", "reply_to")} for m in self.messages]

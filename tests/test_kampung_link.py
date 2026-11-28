@@ -187,6 +187,17 @@ def test_reregister_rewrites_file(tmp_path):
     assert data["session"] == "9" and data["suffix"] == "zz"
 
 
+def test_reregister_after_close_is_a_noop(tmp_path):
+    rec = Recorder()
+    link = make_link(tmp_path, rec)
+    link.start()
+    link.close()
+    calls = len(rec.calls)
+    link.reregister()
+    assert len(rec.calls) == calls
+    assert not link.session_file.exists()
+
+
 def test_peek_and_human_turn(tmp_path):
     rec = Recorder(peek=httpx.Response(200, json={"pending": 2}))
     link = make_link(tmp_path, rec)

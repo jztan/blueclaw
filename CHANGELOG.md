@@ -4,6 +4,12 @@ All notable changes to blueclaw will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `blueclaw test` cases can set `fixture:` (a directory copied into each run's
+  workspace first) and `check:` (a shell command run in the workspace
+  afterwards; exit 0 passes). Each run's `result.json`, now with token
+  counts, is kept with its artifacts.
+
 ### Fixed
 - Observation masking no longer hides the running turn's own results: the
   turn keeps at least its last 10 tool calls (or `mask_after`, if larger)

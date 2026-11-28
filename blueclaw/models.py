@@ -464,6 +464,12 @@ class TestCase(BaseModel):
     max_duration_s: float | None = None
     runs: int = 1
     threshold: float = 0.85
+    # Directory copied into the run's fresh workspace before the agent starts.
+    # Relative paths resolve against the spec file (see testing.load_spec).
+    fixture: str | None = None
+    # Shell command run in the workspace after the run; exit 0 passes.
+    # "{spec_dir}" expands to the spec file's directory (quoted).
+    check: str | None = None
 
 
 class TestResult(BaseModel):
@@ -483,6 +489,7 @@ class TestResult(BaseModel):
     ci_lower: float | None = None
     ci_upper: float | None = None
     artifacts_path: str | None = None
+    tokens: int | None = None
 
 
 class TestSpec(BaseModel):

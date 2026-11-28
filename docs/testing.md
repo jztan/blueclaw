@@ -54,6 +54,19 @@ ok 2 - check the current weather in Tokyo using wttr.in
 | `forbidden_output_regex` | Regex pattern must NOT match response |
 | `tool_order` | Tools appear in this subsequence order |
 | `max_duration_s` | Wall-clock time under budget |
+| `check` | Shell command run in the workspace after the run; exit 0 passes, otherwise the last lines of its output are the failure. `{spec_dir}` expands to the spec file's directory, so checker scripts can live next to the spec, out of the agent's reach |
+
+## Fixtures
+
+`fixture: <dir>` copies a directory (relative to the spec file) into each run's fresh workspace before the agent starts, for jobs that need files to work on (a project with a failing test, a CSV to analyse). Each run's `result.json` (pass, steps, tokens, cost, failures) is kept in its artifacts directory.
+
+```yaml
+tests:
+  - goal: The project here has failing tests. Fix the source (not the tests) so `python3 -m unittest` passes.
+    fixture: fixtures/bugfix-small
+    check: python3 {spec_dir}/checks/unittest_pass.py fixtures/bugfix-small
+    runs: 4
+```
 
 ## Spec-level fields
 

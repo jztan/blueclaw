@@ -164,7 +164,9 @@ def _pid_running(pid):
         try:
             # An orphaned child may remain as a zombie until PID 1 reaps it.
             state = Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1][0]
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
+            # Reaped between the kill check and the read; the read can fail
+            # either way depending on when the /proc entry goes away.
             return False
         return state not in {"Z", "X"}
     return True

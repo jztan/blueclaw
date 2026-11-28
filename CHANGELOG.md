@@ -26,6 +26,11 @@ All notable changes to blueclaw will be documented in this file.
   duration. Strands' Anthropic provider always reports a latency of 0, so
   every call showed `duration_ms: 0`; BlueClaw now times the call itself when
   the provider gives no figure.
+- A Kampung peer's `ask` message now always gets a reply, including when
+  BlueClaw decides not to do what it asks. The wake prompt asked it to answer
+  messages that "ask something", so a task phrased as a request ("create a
+  file ...") was declined in silence and the sender could not tell a refusal
+  from a hung agent.
 
 ## [3.1.0] - 2026-11-28
 

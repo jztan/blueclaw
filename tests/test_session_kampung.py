@@ -25,13 +25,15 @@ from blueclaw.workspace import Workspace
 ADDRESS = "[kampung] reachable as kmac/blueclaw-agent#3f"
 NUDGE = (
     "2 Kampung message(s) waiting. Call the kampung inbox tool with no arguments"
-    " to read them, then answer each one that asks something with the kampung"
-    " send tool, reply_to set to its id and mode tell."
+    " to read them. Reply to every message whose mode is ask with the kampung send"
+    " tool, reply_to set to its id and mode tell: give the answer or the result,"
+    " or, if you decide not to do what it asks, say so and why. Never leave an"
+    " ask without a reply."
 )
 RETRY = (
     "You have 2 unread Kampung message(s). Call the kampung inbox tool now with"
-    " no arguments, then answer each ask with send, reply_to set to its id and"
-    " mode tell."
+    " no arguments, then reply to every ask with send, reply_to set to its id and"
+    " mode tell, even when you decline it."
 )
 
 

@@ -1,0 +1,2 @@
+fragment: delta
+next: ux8yoq.txt

@@ -1,0 +1,2 @@
+fragment: quartz
+next: vam5iu.txt

@@ -1,0 +1,44 @@
+# Real jobs for harness experiments: pass/fail is decided by code in checks/,
+# never by the model. Run: BLUECLAW_CONFIG=<variant>.yaml blueclaw test scripts/jobs/jobs.yaml
+allowlist_domains:
+  - arxiv.org
+  - github.com
+  - openreview.net
+tests:
+  - goal: >-
+      Research what "observation masking" means for managing an LLM agent's
+      context (for example the 2025 work by Lindenbauer et al. comparing it
+      with LLM summarization), and write a one-page summary to summary.md:
+      200 to 600 words, in your own words, with at least 3 source URLs.
+    check: python3 {spec_dir}/checks/summary.py
+    runs: 4
+  - goal: >-
+      The Python project in this folder has failing tests. Find and fix the
+      bugs in the source code so that `python3 -m unittest` passes. Do not
+      change the tests.
+    fixture: fixtures/bugfix-small
+    check: python3 {spec_dir}/checks/unittest_pass.py {spec_dir}/fixtures/bugfix-small
+    runs: 4
+  - goal: >-
+      sales.csv has one row per order. Write report.json: a JSON object that
+      maps each region to its total revenue (quantity times unit_price),
+      rounded to 2 decimals. Treat region names case-insensitively and write
+      them capitalized (for example "North").
+    fixture: fixtures/data-report
+    check: python3 {spec_dir}/checks/report_json.py {spec_dir}/fixtures/data-report/sales.csv
+    runs: 4
+  - goal: >-
+      start.txt tells you where a chain of files starts in hunt/. Each file in
+      the chain has a fragment and the name of the next file; the last one
+      says "next: END". Follow the chain and write all fragments, in order,
+      separated by single spaces, to answer.txt.
+    fixture: fixtures/chain-long
+    check: python3 {spec_dir}/checks/chain.py
+    runs: 4
+  - goal: >-
+      The inventory package in this folder has failing tests. Find and fix
+      the bugs in the source code so that `python3 -m unittest` passes. Do not
+      change the tests.
+    fixture: fixtures/bugfix-long
+    check: python3 {spec_dir}/checks/unittest_pass.py {spec_dir}/fixtures/bugfix-long
+    runs: 4

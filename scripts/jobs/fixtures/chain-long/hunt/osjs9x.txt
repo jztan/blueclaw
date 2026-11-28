@@ -1,0 +1,2 @@
+fragment: delta
+next: r6bzwm.txt

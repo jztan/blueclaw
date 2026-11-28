@@ -1,4 +1,8 @@
-"""Shell command tool — runs commands within workspace sandbox."""
+"""Shell command tool: runs in the workspace directory with a deny-list.
+
+In-process mode does not confine paths (see docs/sandbox.md); use
+sandbox.mode: docker for a real boundary.
+"""
 
 from __future__ import annotations
 

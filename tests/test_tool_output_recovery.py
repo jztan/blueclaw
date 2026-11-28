@@ -162,7 +162,11 @@ async def test_agent_retrieves_middle_fact_after_source_result_is_masked(tmp_pat
         model=model,
         tools=[large_result, noop, make_retrieve_output(workspace)],
         hooks=[observer],
-        conversation_manager=ObservationMaskingManager(mask_after=1),
+        # Recovery within one turn: drop the running-turn floor so the
+        # large result is masked after one newer call.
+        conversation_manager=ObservationMaskingManager(
+            mask_after=1, current_turn_min_keep=1
+        ),
         callback_handler=None,
     )
 

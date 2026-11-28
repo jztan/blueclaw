@@ -18,7 +18,15 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-MASK_PLACEHOLDER = "[output omitted -- {n} chars]"
+MASK_PLACEHOLDER = (
+    "[output omitted -- {n} chars; you already saw this output and used it]"
+)
+# Results of these tools carry the turn's task (a Kampung inbox read plays
+# the role of the user prompt), so they are never masked.
+UNMASKED_TOOLS = frozenset({"inbox"})
+# The running turn keeps at least this many recent tool calls unmasked, so
+# a short turn never loses its own results before its last model call.
+CURRENT_TURN_MIN_KEEP = 10
 CONTINUATION_SUMMARY_PROMPT = (
     "Summarize the selected conversation history as a concise, "
     "non-conversational working-state note. Do not address the user.\n"
@@ -52,9 +60,11 @@ class ObservationMaskingManager(ConversationManager):
         mask_after: int = 10,
         summarize_after: int | None = None,
         summary_ratio: float = 0.3,
+        current_turn_min_keep: int = CURRENT_TURN_MIN_KEEP,
     ) -> None:
         super().__init__()
         self.mask_after = mask_after
+        self.current_turn_min_keep = current_turn_min_keep
         self.summarize_after = summarize_after
         self._summarizer = SummarizingConversationManager(
             summary_ratio=summary_ratio,
@@ -105,12 +115,19 @@ class ObservationMaskingManager(ConversationManager):
         messages = agent.messages
         m = override_mask_after if override_mask_after is not None else self.mask_after
         cutoff = _find_mask_cutoff(messages, m)
+        if override_mask_after is None:
+            turn_start = _current_turn_start(messages)
+            if turn_start >= 0 and cutoff > turn_start:
+                keep = max(m, self.current_turn_min_keep)
+                floor = _find_mask_cutoff(messages, keep)
+                cutoff = max(turn_start, floor)
         if cutoff <= 0:
             return
         before_chars = self._masked_chars
         replaced = 0
+        names = _tool_names(messages)
         for i in range(cutoff):
-            replaced += self._mask_tool_results(messages[i])
+            replaced += self._mask_tool_results(messages[i], names)
         added = self._masked_chars - before_chars
 
         if replaced > 0 and self.bus is not None:
@@ -123,7 +140,7 @@ class ObservationMaskingManager(ConversationManager):
                 }
             )
 
-    def _mask_tool_results(self, message: dict) -> int:
+    def _mask_tool_results(self, message: dict, names: dict[str, str]) -> int:
         """Mask any tool results in this message. Returns masked result count."""
         if message.get("role") != "user":
             return 0
@@ -132,6 +149,8 @@ class ObservationMaskingManager(ConversationManager):
             if "toolResult" not in block:
                 continue
             tr = block["toolResult"]
+            if names.get(tr.get("toolUseId")) in UNMASKED_TOOLS:
+                continue
             items = tr.get("content", [])
             total = sum(len(item.get("text", "")) for item in items)
             if total == 0:
@@ -171,6 +190,30 @@ def _find_mask_cutoff(messages: list, keep_recent: int) -> int:
             if count >= keep_recent:
                 return idx
     return 0
+
+
+def _tool_names(messages: list) -> dict[str, str]:
+    """Map toolUseId to tool name from assistant toolUse blocks."""
+    names: dict[str, str] = {}
+    for msg in messages:
+        if msg.get("role") != "assistant":
+            continue
+        for c in msg.get("content", []):
+            tu = c.get("toolUse")
+            if tu:
+                names[tu.get("toolUseId")] = tu.get("name")
+    return names
+
+
+def _current_turn_start(messages: list) -> int:
+    """Index of the user message that started the running turn (-1 if none)."""
+    for idx in range(len(messages) - 1, -1, -1):
+        msg = messages[idx]
+        if msg.get("role") == "user" and any(
+            "text" in c for c in msg.get("content", [])
+        ):
+            return idx
+    return -1
 
 
 def _count_tool_turns(messages: list) -> int:

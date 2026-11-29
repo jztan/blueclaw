@@ -1,0 +1,20 @@
+# Job-benchmark variant "f1" (safe defaults): shipped masking (mask, mask_after
+# 10) plus mask_min_chars 500 and max_tokens 16000.
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+  max_tokens: 16000
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+context:
+  strategy: mask
+  mask_after: 10
+  mask_min_chars: 500
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

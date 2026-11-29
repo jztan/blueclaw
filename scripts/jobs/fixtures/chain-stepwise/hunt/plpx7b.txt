@@ -1,0 +1,2 @@
+fragment: basil
+next: nouu58.txt

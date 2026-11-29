@@ -128,7 +128,14 @@ class SessionConfig(BaseModel):
 
     provider: str = "anthropic"
     model_id: str = "claude-sonnet-4-6"
-    max_tokens: int = 4096
+    # 16000: Haiku 5.5 thinks before answering, and 4096 made long answers
+    # fail with MaxTokensReachedException (job benchmark, round 2/3).
+    max_tokens: int = 16000
+    # Anthropic only: send top-level cache_control so the API caches the
+    # prompt prefix (system prompt, tools, history) between model calls.
+    prompt_cache: bool = True
+    # Tool calls allowed in one turn before it is stopped (None = unlimited).
+    max_tool_calls: int | None = 150
     workspace_path: Path = Path.home() / "blueclaw" / "workspace"
     allowlist_domains: list[str] = []
     tools: list[str] = ["web", "shell", "pdf"]
@@ -137,6 +144,13 @@ class SessionConfig(BaseModel):
     context_strategy: str = "mask"
     context_mask_after: int = 10
     context_summarize_after: int | None = None
+    # Tool results the running turn always keeps visible (masking floor).
+    # Default 1000 (more than max_tool_calls): never mask the running turn.
+    # In-turn masking lost facts the agent needed later and defeated prompt
+    # caching; earlier turns are still masked after mask_after.
+    context_turn_keep: int = 1000
+    # Tool results shorter than this are never masked (0 = mask any size).
+    context_mask_min_chars: int = 500
     max_concurrent_runs: int = 4
     sandbox: SandboxConfig = SandboxConfig()
     bridges: dict = Field(default_factory=dict)
@@ -464,6 +478,12 @@ class TestCase(BaseModel):
     max_duration_s: float | None = None
     runs: int = 1
     threshold: float = 0.85
+    # Directory copied into the run's fresh workspace before the agent starts.
+    # Relative paths resolve against the spec file (see testing.load_spec).
+    fixture: str | None = None
+    # Shell command run in the workspace after the run; exit 0 passes.
+    # "{spec_dir}" expands to the spec file's directory (quoted).
+    check: str | None = None
 
 
 class TestResult(BaseModel):
@@ -483,6 +503,7 @@ class TestResult(BaseModel):
     ci_lower: float | None = None
     ci_upper: float | None = None
     artifacts_path: str | None = None
+    tokens: int | None = None
 
 
 class TestSpec(BaseModel):

@@ -5,6 +5,9 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import shlex
+import shutil
+import subprocess
 import sys
 import time
 from collections import defaultdict
@@ -61,10 +64,44 @@ def _artifacts_root(artifacts_root: Path | None = None) -> Path | None:
 
 
 def load_spec(path: Path) -> TestSpec:
-    """Load a test spec from a YAML file."""
+    """Load a test spec from a YAML file.
+
+    A case's `fixture` resolves against the spec's directory, and
+    `{spec_dir}` in its `check` expands to that directory (shell-quoted), so
+    checker scripts can live next to the spec, outside the agent's workspace.
+    """
     text = Path(path).read_text()
     data = yaml.safe_load(text)
-    return TestSpec.model_validate(data)
+    spec = TestSpec.model_validate(data)
+    spec_dir = Path(path).resolve().parent
+    for case in spec.tests:
+        if case.fixture:
+            case.fixture = str((spec_dir / case.fixture).resolve())
+        if case.check:
+            case.check = case.check.replace("{spec_dir}", shlex.quote(str(spec_dir)))
+    return spec
+
+
+CHECK_TIMEOUT_S = 60
+
+
+def _run_check(command: str, workspace_root: Path) -> str | None:
+    """Run a case's checker in the workspace; a failure message, or None."""
+    try:
+        done = subprocess.run(
+            command,
+            shell=True,
+            cwd=workspace_root,
+            capture_output=True,
+            text=True,
+            timeout=CHECK_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return f"Check timed out after {CHECK_TIMEOUT_S}s"
+    if done.returncode == 0:
+        return None
+    tail = "\n".join((done.stdout + done.stderr).strip().splitlines()[-10:])
+    return f"Check failed (exit {done.returncode}): {tail}"
 
 
 def validate_spec(spec: TestSpec) -> list[str]:
@@ -81,6 +118,8 @@ def validate_spec(spec: TestSpec) -> list[str]:
             warnings.append(f"Test {i + 1}: threshold must be between 0 and 1")
         if case.max_cost is not None and case.max_cost < 0:
             warnings.append(f"Test {i + 1}: negative max_cost")
+        if case.fixture and not Path(case.fixture).is_dir():
+            warnings.append(f"Test {i + 1}: fixture is not a directory: {case.fixture}")
         contradictory = set(case.expected_tools) & set(case.forbidden_tools)
         if contradictory:
             joined = ", ".join(sorted(contradictory))
@@ -256,13 +295,23 @@ def _check_assertions(
 # --- Single run ---
 
 
-def _write_run_result(workspace_path: Path, result: TestResult) -> None:
-    """Write per-run result JSON for --keep-workspace inspection."""
-    try:
-        out = workspace_path / ".blueclaw" / "result.json"
-        out.write_text(result.model_dump_json(indent=2))
-    except OSError:
-        pass  # Best-effort; don't fail the test over a diagnostic write
+def _write_run_result(
+    workspace_path: Path, result: TestResult, capture_path: Path | None = None
+) -> None:
+    """Write per-run result JSON to the workspace and, when set, the artifacts.
+
+    The scratch workspace is deleted after the run unless --keep-workspace;
+    the artifacts copy keeps per-run tokens/steps/cost for later analysis.
+    """
+    targets = [workspace_path / ".blueclaw" / "result.json"]
+    if capture_path is not None:
+        targets.append(Path(capture_path) / "result.json")
+    for out in targets:
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(result.model_dump_json(indent=2))
+        except OSError:
+            pass  # Best-effort; don't fail the test over a diagnostic write
 
 
 def _run_single(
@@ -288,9 +337,20 @@ def _run_single(
         capture_failures = []
 
     workspace = Workspace(workspace_path)
-    capture_path = (
+    if case.fixture:
+        shutil.copytree(case.fixture, workspace.root, dirs_exist_ok=True)
+    artifacts_dir = (
         invocation_dir / f"case-{case_idx:03d}" / f"run-{run_idx:03d}"
         if invocation_dir is not None
+        else None
+    )
+    # Capture inside the run's workspace, in the layout the REPL uses, so
+    # oversized tool outputs are saved and readable back exactly as in
+    # production (ToolOutputStore only accepts that layout). The capture is
+    # copied to artifacts_dir after the run, since the workspace is temporary.
+    capture_path = (
+        workspace.root / ".blueclaw" / "conversations" / "eval" / "turns" / "turn-001"
+        if artifacts_dir is not None
         else None
     )
     start = time.time()
@@ -305,6 +365,18 @@ def _run_single(
         capture_path=capture_path,
     )
     elapsed = time.time() - start
+    if capture_path is not None and capture_path.is_dir():
+        try:
+            shutil.copytree(capture_path, artifacts_dir, dirs_exist_ok=True)
+        except OSError as e:
+            capture_failures.append(
+                {
+                    "case_idx": case_idx,
+                    "run_idx": run_idx,
+                    "stage": "copy",
+                    "reason": str(e),
+                }
+            )
 
     # Translate runner-emitted capture errors into the invocation.json shape.
     for entry in outcome.capture_errors:
@@ -317,7 +389,7 @@ def _run_single(
             }
         )
 
-    artifacts_path = str(capture_path) if capture_path is not None else None
+    artifacts_path = str(artifacts_dir) if artifacts_dir is not None else None
 
     if outcome.error is not None:
         test_result = TestResult(
@@ -332,7 +404,7 @@ def _run_single(
             error=str(outcome.error),
             artifacts_path=artifacts_path,
         )
-        _write_run_result(workspace_path, test_result)
+        _write_run_result(workspace_path, test_result, artifacts_dir)
         return test_result
 
     # Happy path — translate the outcome into a TestResult, run assertions.
@@ -349,6 +421,10 @@ def _run_single(
         duration_s=elapsed,
         workspace_root=workspace.root,
     )
+    if case.check:
+        check_failure = _run_check(case.check, workspace.root)
+        if check_failure:
+            failures.append(check_failure)
     passed = len(failures) == 0
 
     test_result = TestResult(
@@ -362,8 +438,9 @@ def _run_single(
         duration_s=elapsed,
         error=None,
         artifacts_path=artifacts_path,
+        tokens=outcome.record.tokens,
     )
-    _write_run_result(workspace_path, test_result)
+    _write_run_result(workspace_path, test_result, artifacts_dir)
     return test_result
 
 

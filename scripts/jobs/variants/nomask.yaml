@@ -1,0 +1,18 @@
+# Job-benchmark variant "nomask": the experiment's local config with mask_after: 1000.
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+context:
+  strategy: hybrid
+  mask_after: 1000
+  summarize_after: 2
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

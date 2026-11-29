@@ -1,0 +1,2 @@
+fragment: cedar
+next: qfvo06.txt

@@ -1,0 +1,21 @@
+# Job-benchmark variant "f2" (recommended): f1 with masking off (mask_after 1000)
+# and prompt caching on.
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+  max_tokens: 16000
+  prompt_cache: true
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+context:
+  strategy: mask
+  mask_after: 1000
+  mask_min_chars: 500
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

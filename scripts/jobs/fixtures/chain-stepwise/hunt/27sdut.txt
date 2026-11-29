@@ -1,0 +1,2 @@
+fragment: maple
+next: 26wwwz.txt

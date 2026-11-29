@@ -1,0 +1,2 @@
+fragment: quartz
+next: ofj4mg.txt

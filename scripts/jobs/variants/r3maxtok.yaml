@@ -1,0 +1,20 @@
+# Job-benchmark variant "r3maxtok": r3base plus max_tokens 16000.
+model:
+  provider: anthropic
+  model_id: claude-haiku-5-5
+  max_tokens: 16000
+workspace:
+  path: ~/blueclaw/workspace/
+tools:
+  - web
+  - shell
+context:
+  strategy: hybrid
+  mask_after: 2
+  mask_min_chars: 500
+  summarize_after: 2
+allowlist_domains:
+  - github.com
+  - medium.com
+sandbox:
+  mode: inprocess

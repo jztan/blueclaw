@@ -105,8 +105,13 @@ class ObserverHooks(HookProvider):
         bus: "EventBus | None" = None,
         cancellation=None,
         output_store: ToolOutputStore | None = None,
+        max_tool_calls: int | None = None,
     ) -> None:
         self.console = console
+        # Per-turn tool-call budget (None = unlimited). Strands' event loop
+        # recurses per model call, so a looping agent ends in RecursionError
+        # after a few hundred calls; stop the turn cleanly before that.
+        self.max_tool_calls = max_tool_calls
         self.quiet = quiet
         self.bus = bus  # settable per turn by adapters
         self.cancellation = cancellation
@@ -205,6 +210,18 @@ class ObserverHooks(HookProvider):
                 self.console.print(
                     "  [yellow]\u26a0 Stopped by user (Esc Esc)[/yellow]"
                 )
+            return
+
+        if (
+            self.max_tool_calls is not None
+            and self._next_step_index > self.max_tool_calls
+        ):
+            event.cancel_tool = (
+                f"Tool call limit reached ({self.max_tool_calls}) for this turn."
+                " Stop calling tools and answer with what you have."
+            )
+            rs = event.invocation_state.setdefault("request_state", {})
+            rs["stop_event_loop"] = True
             return
 
         step_index = self._next_step_index

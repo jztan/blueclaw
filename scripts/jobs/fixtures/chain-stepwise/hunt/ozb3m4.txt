@@ -1,0 +1,2 @@
+fragment: garnet
+next: 4fu0f3.txt

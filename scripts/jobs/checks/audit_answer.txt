@@ -1,0 +1,2 @@
+conflicts: catalog, images, ledger, search, tax, uploads
+debug: images, inventory, notify, payments, profile, sessions, uploads

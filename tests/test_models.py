@@ -27,7 +27,7 @@ class TestSessionConfigDefaults:
         cfg = SessionConfig()
         assert cfg.provider == "anthropic"
         assert cfg.model_id == "claude-sonnet-4-6"
-        assert cfg.max_tokens == 4096
+        assert cfg.max_tokens == 16000
         assert cfg.workspace_path == Path.home() / "blueclaw" / "workspace"
         assert cfg.allowlist_domains == []
         assert cfg.tools == ["web", "shell", "pdf"]

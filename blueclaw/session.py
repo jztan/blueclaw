@@ -196,10 +196,16 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
         kwargs["provider"] = config_data["provider"]
     if "model_id" in model_section:
         kwargs["model_id"] = model_section["model_id"]
+    if "prompt_cache" in model_section:
+        kwargs["prompt_cache"] = bool(model_section["prompt_cache"])
+    if "max_tokens" in model_section:
+        kwargs["max_tokens"] = int(model_section["max_tokens"])
     elif "model_id" in config_data:
         kwargs["model_id"] = config_data["model_id"]
     if "tools" in config_data:
         kwargs["tools"] = config_data["tools"]
+    if "max_tool_calls" in config_data:
+        kwargs["max_tool_calls"] = config_data["max_tool_calls"]
     if "allowlist_domains" in config_data:
         kwargs["allowlist_domains"] = config_data["allowlist_domains"]
     if "workspace" in config_data and "path" in config_data["workspace"]:
@@ -229,6 +235,10 @@ def load_config(yaml_path: Path, model_override: str | None = None) -> SessionCo
             kwargs["context_mask_after"] = ctx["mask_after"]
         if "summarize_after" in ctx:
             kwargs["context_summarize_after"] = ctx["summarize_after"]
+        if "turn_keep" in ctx:
+            kwargs["context_turn_keep"] = ctx["turn_keep"]
+        if "mask_min_chars" in ctx:
+            kwargs["context_mask_min_chars"] = ctx["mask_min_chars"]
 
     bridges_section = config_data.get("bridges", {})
     if isinstance(bridges_section, dict):
@@ -265,9 +275,16 @@ def build_model(config: SessionConfig):
                 "Missing ANTHROPIC_API_KEY for provider 'anthropic'. "
                 "Set it in your environment before running blueclaw."
             )
-        from strands.models import AnthropicModel
+        from blueclaw import anthropic_model
 
-        return AnthropicModel(model_id=config.model_id, max_tokens=config.max_tokens)
+        kwargs: dict = {}
+        if config.prompt_cache:
+            # Top-level automatic caching: the API caches the longest prefix
+            # it can (system prompt, tools, then history) on each request.
+            kwargs["params"] = {"cache_control": {"type": "ephemeral"}}
+        return anthropic_model.BlueclawAnthropicModel(
+            model_id=config.model_id, max_tokens=config.max_tokens, **kwargs
+        )
     elif config.provider == "ollama":
         from strands.models import OllamaModel
 
@@ -541,11 +558,15 @@ def create_agent(
     if config.context_strategy == "mask":
         conversation_manager = ObservationMaskingManager(
             mask_after=config.context_mask_after,
+            current_turn_min_keep=config.context_turn_keep,
+            mask_min_chars=config.context_mask_min_chars,
         )
     elif config.context_strategy == "hybrid":
         conversation_manager = ObservationMaskingManager(
             mask_after=config.context_mask_after,
             summarize_after=config.context_summarize_after or 43,
+            current_turn_min_keep=config.context_turn_keep,
+            mask_min_chars=config.context_mask_min_chars,
         )
     else:  # "summarize" — legacy behavior
         conversation_manager = SummarizingConversationManager(

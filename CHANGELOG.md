@@ -4,7 +4,45 @@ All notable changes to blueclaw will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- New defaults from the job benchmark (7 real jobs, 4 runs each, plus a
+  Kampung session): the running turn is never masked (`context.turn_keep`
+  1000; earlier turns are still masked after `mask_after`); tool results
+  under 500 characters are never masked (`context.mask_min_chars`); Anthropic
+  prompt caching is on (`model.prompt_cache`); the output cap is 16000 tokens
+  (`model.max_tokens`). Masking inside a turn lost facts the agent needed
+  later and defeated prompt caching; between turns it still keeps long
+  sessions out of the higher-priced long-prompt tier.
+- Earlier turns are masked once, as of the new turn's start, keeping their
+  last `mask_after` tool calls; the cut no longer moves forward on every call
+  of the running turn. Each move rewrote history and invalidated the prompt
+  cache (a 15-call turn read 76% from cache instead of ~95%, at 3x the cost).
+
+### Added
+- `context.mask_min_chars` keeps tool results shorter than this visible when
+  masking (default 0: mask any size).
+- `model.prompt_cache: true` (Anthropic) turns on prompt caching: each
+  request carries top-level `cache_control`, so the API reuses the cached
+  prompt prefix (system prompt, tools, history) between model calls.
+- `model.max_tokens` in `blueclaw.yaml` sets the output token cap (default
+  4096, unchanged).
+- A turn now stops after 150 tool calls (`max_tool_calls` in `blueclaw.yaml`,
+  `null` for no limit). A looping agent used to run until Strands' event loop
+  hit Python's recursion limit, after a few hundred calls and ~1M tokens.
+- `blueclaw test` cases can set `fixture:` (a directory copied into each run's
+  workspace first) and `check:` (a shell command run in the workspace
+  afterwards; exit 0 passes). Each run's `result.json`, now with token
+  counts, is kept with its artifacts.
+- `context.turn_keep` in `blueclaw.yaml` sets how many tool results the
+  running turn always keeps visible when masking (default 10, as before).
+
 ### Fixed
+- Anthropic prompt-cache reads and writes now reach traces, token totals and
+  cost. Strands' Anthropic provider dropped them from the usage it reports.
+- `blueclaw test` runs now save oversized tool outputs where the agent can
+  read them back, as the REPL does. The eval capture sat outside the
+  workspace layout the output store accepts, so those outputs were only cut
+  to head and tail, and evals measured a different path from production.
 - Observation masking no longer hides the running turn's own results: the
   turn keeps at least its last 10 tool calls (or `mask_after`, if larger)
   visible, while earlier turns are masked as before. Kampung `inbox` results

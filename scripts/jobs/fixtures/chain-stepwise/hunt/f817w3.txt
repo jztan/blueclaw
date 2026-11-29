@@ -1,0 +1,2 @@
+fragment: indigo
+next: jdfi1m.txt

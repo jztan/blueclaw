@@ -61,11 +61,15 @@ class ObservationMaskingManager(ConversationManager):
         summarize_after: int | None = None,
         summary_ratio: float = 0.3,
         current_turn_min_keep: int = CURRENT_TURN_MIN_KEEP,
+        mask_min_chars: int = 0,
     ) -> None:
         super().__init__()
         self.mask_after = mask_after
         self.current_turn_min_keep = current_turn_min_keep
         self.summarize_after = summarize_after
+        # Results shorter than this stay visible: masking them saves little or
+        # nothing (the placeholder is ~75 chars) and loses the fact they hold.
+        self.mask_min_chars = mask_min_chars
         self._summarizer = SummarizingConversationManager(
             summary_ratio=summary_ratio,
             summarization_system_prompt=CONTINUATION_SUMMARY_PROMPT,
@@ -117,10 +121,18 @@ class ObservationMaskingManager(ConversationManager):
         cutoff = _find_mask_cutoff(messages, m)
         if override_mask_after is None:
             turn_start = _current_turn_start(messages)
-            if turn_start >= 0 and cutoff > turn_start:
+            if turn_start >= 0:
+                # Running turn: keep at least current_turn_min_keep results.
                 keep = max(m, self.current_turn_min_keep)
-                floor = _find_mask_cutoff(messages, keep)
-                cutoff = max(turn_start, floor)
+                in_turn = _find_mask_cutoff(messages, keep)
+                if in_turn > turn_start:
+                    cutoff = in_turn
+                else:
+                    # Earlier turns: cut as of the turn's start, so the cut
+                    # stays put while the turn runs. Moving it on every call
+                    # would rewrite history and invalidate the prompt cache
+                    # each time.
+                    cutoff = _find_mask_cutoff(messages[:turn_start], m)
         if cutoff <= 0:
             return
         before_chars = self._masked_chars
@@ -153,7 +165,7 @@ class ObservationMaskingManager(ConversationManager):
                 continue
             items = tr.get("content", [])
             total = sum(len(item.get("text", "")) for item in items)
-            if total == 0:
+            if total == 0 or total < self.mask_min_chars:
                 continue
             # Already masked — skip
             if len(items) == 1 and items[0].get("text", "").startswith(

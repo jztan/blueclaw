@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regenerate the generated job fixtures (deterministic, seed 7).
 
-Writes fixtures/data-report/sales.csv and fixtures/chain-long/hunt/, plus the
+Writes fixtures/data-report/sales.csv and fixtures/chain-stepwise/hunt/, plus the
 chain answer in checks/chain_answer.txt (outside the agent's workspace).
 """
 
@@ -45,9 +45,30 @@ def chain() -> None:
         shutil.rmtree(hunt)
     hunt.mkdir(parents=True)
     words = [
-        "amber", "basil", "cedar", "delta", "ember", "fjord", "garnet", "harbor",
-        "indigo", "juniper", "kelp", "lumen", "maple", "nectar", "onyx", "pepper",
-        "quartz", "raven", "saffron", "tundra", "umber", "violet", "willow", "zephyr",
+        "amber",
+        "basil",
+        "cedar",
+        "delta",
+        "ember",
+        "fjord",
+        "garnet",
+        "harbor",
+        "indigo",
+        "juniper",
+        "kelp",
+        "lumen",
+        "maple",
+        "nectar",
+        "onyx",
+        "pepper",
+        "quartz",
+        "raven",
+        "saffron",
+        "tundra",
+        "umber",
+        "violet",
+        "willow",
+        "zephyr",
     ]
     names = set()
     while len(names) < 150:
@@ -78,9 +99,26 @@ def audit() -> None:
         shutil.rmtree(root)
     root.mkdir(parents=True)
     names = [
-        "auth", "billing", "catalog", "checkout", "email", "events", "gateway",
-        "images", "inventory", "ledger", "metrics", "notify", "orders", "payments",
-        "profile", "search", "sessions", "shipping", "tax", "uploads",
+        "auth",
+        "billing",
+        "catalog",
+        "checkout",
+        "email",
+        "events",
+        "gateway",
+        "images",
+        "inventory",
+        "ledger",
+        "metrics",
+        "notify",
+        "orders",
+        "payments",
+        "profile",
+        "search",
+        "sessions",
+        "shipping",
+        "tax",
+        "uploads",
     ]
     ports = {n: 8000 + i for i, n in enumerate(names)}
     for a, b in (("catalog", "search"), ("ledger", "tax"), ("images", "uploads")):
@@ -139,7 +177,8 @@ def chain_big() -> None:
         lines.insert(10, f"SUMMARY errors={rng.randint(0, 40)}")
         lines.insert(30, f"NEXT {rng.choice(decoys)}.log")
         (root / f"{name}.log").write_text("\n".join(lines) + "\n")
-    (root.parent / "start.txt").write_text(f"The chain starts at logs/{chain_names[0]}.log\n")
+    start = f"The chain starts at logs/{chain_names[0]}.log\n"
+    (root.parent / "start.txt").write_text(start)
     (HERE / "checks" / "chain_big_answer.txt").write_text(f"{total}\n")
 
 

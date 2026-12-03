@@ -11,5 +11,7 @@ except OSError as e:
     sys.exit(f"answer.txt missing: {e}")
 if got != expected:
     first = next((i for i, (a, b) in enumerate(zip(got, expected)) if a != b), None)
-    sys.exit(f"wrong: {len(got)} fragments (want {len(expected)}), first diff at {first}")
+    sys.exit(
+        f"wrong: {len(got)} fragments (want {len(expected)}), first diff at {first}"
+    )
 print("ok")

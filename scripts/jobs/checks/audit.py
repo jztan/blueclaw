@@ -19,11 +19,11 @@ try:
     got = parse(Path("audit.txt").read_text())
 except OSError as e:
     sys.exit(f"audit.txt missing: {e}")
-problems = [
-    f"{k}: missing {sorted(v - got.get(k, set()))}, extra {sorted(got.get(k, set()) - v)}"
-    for k, v in expected.items()
-    if got.get(k) != v
-]
+problems = []
+for k, v in expected.items():
+    have = got.get(k, set())
+    if got.get(k) != v:
+        problems.append(f"{k}: missing {sorted(v - have)}, extra {sorted(have - v)}")
 if problems:
     sys.exit("; ".join(problems))
 print("ok")

@@ -20,12 +20,12 @@ All notable changes to blueclaw will be documented in this file.
 
 ### Added
 - `context.mask_min_chars` keeps tool results shorter than this visible when
-  masking (default 0: mask any size).
+  masking (default 500).
 - `model.prompt_cache: true` (Anthropic) turns on prompt caching: each
   request carries top-level `cache_control`, so the API reuses the cached
   prompt prefix (system prompt, tools, history) between model calls.
 - `model.max_tokens` in `blueclaw.yaml` sets the output token cap (default
-  4096, unchanged).
+  16000).
 - A turn now stops after 150 tool calls (`max_tool_calls` in `blueclaw.yaml`,
   `null` for no limit). A looping agent used to run until Strands' event loop
   hit Python's recursion limit, after a few hundred calls and ~1M tokens.
@@ -34,7 +34,7 @@ All notable changes to blueclaw will be documented in this file.
   afterwards; exit 0 passes). Each run's `result.json`, now with token
   counts, is kept with its artifacts.
 - `context.turn_keep` in `blueclaw.yaml` sets how many tool results the
-  running turn always keeps visible when masking (default 10, as before).
+  running turn always keeps visible when masking (default 1000).
 
 ### Fixed
 - Anthropic prompt-cache reads and writes now reach traces, token totals and
@@ -138,7 +138,7 @@ All notable changes to blueclaw will be documented in this file.
 - **Backend conversation API.** `GET /api/conversations`,
   `/api/conversations/<cid>`, `/api/conversations/<cid>/turns/<n>/events`
   expose per-cid aggregates and per-turn event streams. Aggregates computed
-  at query time from existing traces — no new persistence files.
+  at query time from existing traces; no new persistence files.
 - **Conversation-first dashboard.** New `#/conversations` and
   `#/conversations/<cid>` views. Per-turn transcript renders user / tool /
   assistant inline (tool use + tool result fold into a single bordered card
@@ -162,7 +162,7 @@ All notable changes to blueclaw will be documented in this file.
 #### Unified agent runner
 - `blueclaw/runner.py` exposes `runner_session` (context manager),
   `finalize`, `finalize_error`, and `run_turn`. `runner_session.__exit__`
-  runs `cleanup_mcp_clients` unconditionally — adapters can no longer
+  runs `cleanup_mcp_clients` unconditionally, so adapters can no longer
   forget it.
 - `tests/test_no_direct_create_agent.py` durability guard: any module
   outside `blueclaw/runner.py` / `blueclaw/session.py` matching
@@ -179,7 +179,7 @@ All notable changes to blueclaw will be documented in this file.
   blueclaw can fetch pages behind Cloudflare's bot challenge (Medium,
   Substack, many news sites) that previously returned 403. HTML responses
   run through `trafilatura` to strip boilerplate and return article title +
-  main body — typical reduction ~80k → 2–8k tokens, which lets smaller
+  main body. Typical reduction is ~80k → 2–8k tokens, which lets smaller
   local models (Ollama gemma/qwen) actually read the result.
   `SessionConfig.http_extract_main` YAML flag (default `true`) toggles
   extraction. New runtime deps: `curl-cffi>=0.7`, `trafilatura>=1.12`.
@@ -188,21 +188,21 @@ All notable changes to blueclaw will be documented in this file.
 - **Eval response capture.** `blueclaw test` persists `response.txt`,
   `messages.json`, and `invocation.json` per run to
   `~/blueclaw/test-runs/<invocation-ts>/case-<N>/run-<N>/`. Decoupled from
-  `--keep-workspace` — artifacts persist regardless of workspace cleanup.
+  `--keep-workspace`: artifacts persist regardless of workspace cleanup.
   TAP formatter appends an `artifacts:` breadcrumb to failure records and
   prints a final `Artifacts: <path>` line to stderr. Capture is best-
   effort: write failures log to stderr and are recorded in
   `invocation.json:capture_failures` but never fail the eval. Override
   the root via `BLUECLAW_ARTIFACTS_ROOT` or `run_spec(..., artifacts_root=)`.
-- **`forbidden_output_regex` test assertion.** Inverse of `output_regex`
-  — fails the test if the regex matches. Lets specs assert on reworded
+- **`forbidden_output_regex` test assertion.** Inverse of `output_regex`:
+  fails the test if the regex matches. Lets specs assert on reworded
   refusal phrasings that a single substring would miss.
 - **`tests/eval/multi_turn_constraints.yaml`** behavioral regression spec,
   pinned to Sonnet 4.6 (~$1–2 per full run, ~10–15 min, manual run only).
   Scope reduced after triage: single-turn proxies fabricating prior turns
   were rejected by honesty-trained models; tests 2 and 4 rewritten with
   instruction framing. Rule D (api-channel constraint carry-forward) is
-  no longer covered by automated tests here — real multi-turn fixtures
+  no longer covered by automated tests here; real multi-turn fixtures
   tracked as a follow-up.
 
 #### System prompt
@@ -214,7 +214,7 @@ All notable changes to blueclaw will be documented in this file.
   ignoring user corrections, reaching for formatting to mask thin
   substance.
 - **api-channel "constraint carry-forward" rule.** Replaces "Answer ONLY
-  what the user just asked" in the api/Telegram tone block — preserves
+  what the user just asked" in the api/Telegram tone block. Preserves
   anti-recap intent while requiring the model to carry forward earlier
   turns' constraints, deliverables, and corrections.
 
@@ -222,7 +222,7 @@ All notable changes to blueclaw will be documented in this file.
 - **Orphan events on mid-turn crash.** If a turn crashes after
   `events.jsonl` is written but before `RunTrace` finalization completes,
   the events file remains on disk while the trace is missing. No automatic
-  cleanup yet — inspect manually with `find ~/blueclaw -name events.jsonl
+  cleanup yet; inspect manually with `find ~/blueclaw -name events.jsonl
   -newer <date>`. A future release will extend `blueclaw trace purge
   --older-than N` to cover orphans.
 
@@ -247,7 +247,7 @@ All notable changes to blueclaw will be documented in this file.
 
 ### Fixed
 - `runner_session.__exit__` enforces `cleanup_mcp_clients` for any adapter
-  that uses the runner — closing a class of bug structurally. The
+  that uses the runner, closing a class of bug structurally. The
   `BridgeRouter.handle_message` (Telegram) cleanup miss was the proof case;
   the Telegram migration to the runner (also in this release) realizes the
   fix for that call site.
@@ -255,7 +255,7 @@ All notable changes to blueclaw will be documented in this file.
   raises (previously regressed to silent exit 0 during the terminal
   migration; restored before merge).
 - `EventBus.emit` no longer lets callers shadow bus-controlled `seq` / `ts`
-  by including those keys in the event payload — spread order swapped so
+  by including those keys in the event payload; spread order swapped so
   bus fields always win.
 - `_drop_subscriber` no longer recurses unbounded when multiple subscribers
   overflow during the same emit. Drops are collected during fan-out and
@@ -363,8 +363,8 @@ All notable changes to blueclaw will be documented in this file.
   `sandbox.mode: docker`, the launcher now defaults `OLLAMA_HOST` to
   `http://host.docker.internal:11434` (unless the user set it explicitly) and
   adds `--add-host=host.docker.internal:host-gateway` to the `docker run` argv.
-  Containers previously hit `localhost:11434` — which is the container itself
-  — and surfaced an opaque "All connection attempts failed" mid-stream.
+  Containers previously hit `localhost:11434` (which is the container itself)
+  and surfaced an opaque "All connection attempts failed" mid-stream.
   Requires the host Ollama daemon to bind a reachable interface
   (`OLLAMA_HOST=0.0.0.0:11434 ollama serve`).
 - **`blueclaw serve` updates CONTEXT.md per turn.** Matches CLI behavior: each
@@ -416,7 +416,7 @@ All notable changes to blueclaw will be documented in this file.
 
 ### Fixed
 - `tests/test_context.py::test_register_hooks_adds_callback` relaxed from
-  `assert_called_once_with` to `assert_any_call` — newer
+  `assert_called_once_with` to `assert_any_call`, since newer
   `strands-agents` releases register an additional
   `BeforeModelCallEvent` callback on the parent
   `SummarizingConversationManager`, which previously broke CI on Python
@@ -429,8 +429,8 @@ All notable changes to blueclaw will be documented in this file.
 - Playground gains a paperclip button, drag-and-drop, and removable attachment chips. Files upload immediately and are sent with the next message; chips clear after a successful send.
 - Optional pip extras for provider SDKs: `blueclaw[anthropic]`, `blueclaw[ollama]`, `blueclaw[openai]`, `blueclaw[gemini]`. Strands lazy-imports these SDKs only when the matching provider is selected, so they no longer ship as runtime dependencies of the base install.
 - Native vision support for image attachments. When a `file_id` resolves to a PNG/JPEG/GIF/WEBP, the server now passes the bytes to the agent as a Strands `image` content block instead of just a path note, so vision-capable models (Anthropic, OpenAI, Bedrock, Ollama vision tags) can actually see pixels. Non-image attachments keep the path-prefix flow.
-- `@<path>` attachments in the CLI. Both `blueclaw` (interactive) and `blueclaw run "..."` now scan user input for whitespace-delimited `@<path>` tokens, resolve each against the cwd (or the absolute path), and route the file through the same image-vs-path logic as the HTTP API. Combined with the macOS/iTerm shift+drag behavior — which inserts a file's absolute path at the cursor — this gives CLI users a Claude-Code-style attach UX. Tokens that don't resolve (e.g. `@username`, `user@example.com`) pass through unchanged; tokens that *look* like paths but don't resolve emit a yellow "could not attach" warning so typos are immediately diagnosable.
-- Bare absolute paths and quoted paths (single or double) auto-attach without an `@`-prefix. Pasting `/Users/foo/pic.png` or `'/Users/foo/with space.pdf'` into the prompt is enough — useful for shift+drag flows that don't add the `@`. Bare relative paths (`pic.png`) still require the explicit `@` to avoid attaching casual mentions.
+- `@<path>` attachments in the CLI. Both `blueclaw` (interactive) and `blueclaw run "..."` now scan user input for whitespace-delimited `@<path>` tokens, resolve each against the cwd (or the absolute path), and route the file through the same image-vs-path logic as the HTTP API. Combined with the macOS/iTerm shift+drag behavior (which inserts a file's absolute path at the cursor), this gives CLI users a Claude-Code-style attach UX. Tokens that don't resolve (e.g. `@username`, `user@example.com`) pass through unchanged; tokens that *look* like paths but don't resolve emit a yellow "could not attach" warning so typos are immediately diagnosable.
+- Bare absolute paths and quoted paths (single or double) auto-attach without an `@`-prefix. Pasting `/Users/foo/pic.png` or `'/Users/foo/with space.pdf'` into the prompt is enough, useful for shift+drag flows that don't add the `@`. Bare relative paths (`pic.png`) still require the explicit `@` to avoid attaching casual mentions.
 
 ### Fixed
 - Inline images larger than ~3.5 MB raw (~5 MB base64) are now rejected with a clear "image too large for inline attachment" message instead of letting Anthropic return a 400 mid-stream. Affects both the CLI `@<path>` flow and HTTP `file_ids`.
@@ -443,10 +443,10 @@ All notable changes to blueclaw will be documented in this file.
 ### Added
 - Stateful conversations: when `POST /message` (or `/message/stream`) supplies a `conversation_id`, history is persisted via Strands `FileSessionManager` under `<workspace>/.blueclaw/sessions/<id>/`. Subsequent requests with the same id replay prior turns. Omitting `conversation_id` keeps stateless behavior.
 - `conversation_id` field on `RunTrace` and `RunRecord` (also exposed in `/api/traces` summary) so traces and history rows can be grouped by conversation.
-- `GET /playground` — single-page chat UI bundled with `blueclaw serve` for manually exercising stateful + streaming conversations. Defaults its server URL to the current origin; bearer token entered in the sidebar. Unauthenticated like `/health`.
-- `docs/models.md` — detailed model-support reference: per-provider `blueclaw.yaml` and `.env` samples (Anthropic, OpenAI, Ollama with tool-calling shortlist, LiteLLM for Gemini/Bedrock), CLI override precedence, cost tracking, and "adding a new provider" recipe.
+- `GET /playground`: single-page chat UI bundled with `blueclaw serve` for manually exercising stateful + streaming conversations. Defaults its server URL to the current origin; bearer token entered in the sidebar. Unauthenticated like `/health`.
+- `docs/models.md`: detailed model-support reference with per-provider `blueclaw.yaml` and `.env` samples (Anthropic, OpenAI, Ollama with tool-calling shortlist, LiteLLM for Gemini/Bedrock), CLI override precedence, cost tracking, and "adding a new provider" recipe.
 - Prompt-cache token billing: `calculate_cost()` accepts optional `cache_read_tokens` / `cache_write_tokens` and bills them at `0.1×` / `1.25×` of the input rate (Anthropic prompt-caching multipliers). All three call sites (`session.py`, `server.py`, `testing.py`) pull `cacheReadInputTokens` / `cacheWriteInputTokens` from `accumulated_usage`, avoiding cost overstatement on cache-heavy sessions.
-- `PRICING_UPDATED` constant in `blueclaw/models.py` — explicit "last reviewed" date for the pricing table; bump it whenever `MODEL_PRICING_PER_M` is edited.
+- `PRICING_UPDATED` constant in `blueclaw/models.py`: explicit "last reviewed" date for the pricing table; bump it whenever `MODEL_PRICING_PER_M` is edited.
 
 ### Changed
 - `build_trace_and_record(...)` accepts an optional `conversation_id` kwarg.
@@ -461,34 +461,34 @@ All notable changes to blueclaw will be documented in this file.
 ## [2.1.0] - 2026-05-06
 ### Added
 
-- `POST /message/stream` — Server-Sent Events endpoint emitting token-by-token `event: delta` chunks followed by an `event: done` payload (reply, run_id, tokens, cost). Same auth, body cap, and trace recording as `/message`. Errors after the stream opens are signaled via `event: error`
-- `SessionConfig.max_concurrent_runs` (default `4`) — `asyncio.Semaphore` shared across `/message` and `/message/stream` caps simultaneous agent runs to prevent resource exhaustion
+- `POST /message/stream`: Server-Sent Events endpoint emitting token-by-token `event: delta` chunks followed by an `event: done` payload (reply, run_id, tokens, cost). Same auth, body cap, and trace recording as `/message`. Errors after the stream opens are signaled via `event: error`
+- `SessionConfig.max_concurrent_runs` (default `4`): `asyncio.Semaphore` shared across `/message` and `/message/stream` caps simultaneous agent runs to prevent resource exhaustion
 - `server.max_concurrent_runs` config key in `blueclaw.yaml`
 - `--max-concurrent` flag on `blueclaw serve` to override the cap
 
 ### Fixed
 
-- `TestTracePurge` CI failures — `test_purge_deletes_old_traces` and `test_purge_keeps_recent_traces` used hardcoded date `20260315` which aged past the 30-day retention window; replaced with dates computed dynamically relative to `datetime.now()`
+- `TestTracePurge` CI failures: `test_purge_deletes_old_traces` and `test_purge_keeps_recent_traces` used hardcoded date `20260315` which aged past the 30-day retention window; replaced with dates computed dynamically relative to `datetime.now()`
 
 ## [2.0.0] - 2026-03-22
 ### Added
 
-- `blueclaw serve` — local HTTP API server (`POST /message`, `GET /health`) exposing the agent over HTTP with Bearer token auth (`BLUECLAW_API_KEY`), 1 MB body cap, 300 s timeout, and CORS for localhost/127.0.0.1
+- `blueclaw serve`: local HTTP API server (`POST /message`, `GET /health`) exposing the agent over HTTP with Bearer token auth (`BLUECLAW_API_KEY`), 1 MB body cap, 300 s timeout, and CORS for localhost/127.0.0.1
 - `MessageRequest` and `MessageResponse` Pydantic models for the API request/response contract
-- `RunTrace.source` field (`"terminal"` | `"api"`) — API traces are tagged and visible in `blueclaw trace ui`
-- `build_trace_and_record()` extracted from `print_run_summary()` — pure function, shared by terminal and API paths
-- `callback_handler` and `session_manager` parameters on `create_agent()` — `None` suppresses streaming for API use
-- `Workspace.purge_old_sessions()` — cleans up old session directories on server startup
+- `RunTrace.source` field (`"terminal"` | `"api"`): API traces are tagged and visible in `blueclaw trace ui`
+- `build_trace_and_record()` extracted from `print_run_summary()`: pure function, shared by terminal and API paths
+- `callback_handler` and `session_manager` parameters on `create_agent()`: `None` suppresses streaming for API use
+- `Workspace.purge_old_sessions()`: cleans up old session directories on server startup
 - `--host`, `--port`, `--model`, `--cors-origin` flags on `blueclaw serve`
 
 ### Fixed
 
-- Trace UI rejected API-format run IDs (`YYYYMMDD-HHMMSS-<4hex>`) — regex updated to `^\d{8}-\d{6}(-[0-9a-f]{4})?$`
+- Trace UI rejected API-format run IDs (`YYYYMMDD-HHMMSS-<4hex>`): regex updated to `^\d{8}-\d{6}(-[0-9a-f]{4})?$`
 
 ## [1.5.0] - 2026-03-21
 ### Added
 
-- `blueclaw trace ui` — local browser dashboard for trace visualization with 4 views (list, detail, compare, stats), light/dark theme, auto-refresh
+- `blueclaw trace ui`: local browser dashboard for trace visualization with 4 views (list, detail, compare, stats), light/dark theme, auto-refresh
 - `compute_stats()` extracted from `trace stats` CLI into reusable function shared by CLI and web API
 - REST API: `/api/traces`, `/api/traces/{run_id}`, `/api/stats` for trace data access
 - Path traversal guard on trace API run_id parameter
@@ -496,25 +496,25 @@ All notable changes to blueclaw will be documented in this file.
 ## [1.4.1] - 2026-03-20
 ### Fixed
 
-- CI test failure: `patch("blueclaw.cli.Path")` broke Typer type resolution after adding `spec_path: Path` parameter — replaced with `patch("blueclaw.session.load_config")`
-- CI test failure: ANSI escape codes in Rich help output hid `--stub-tools` flag from string match — strip escape codes before assertion
+- CI test failure: `patch("blueclaw.cli.Path")` broke Typer type resolution after adding `spec_path: Path` parameter; replaced with `patch("blueclaw.session.load_config")`
+- CI test failure: ANSI escape codes in Rich help output hid `--stub-tools` flag from string match: strip escape codes before assertion
 
 ## [1.4.0] - 2026-03-20
 ### Added
 
 - Per-run `result.json` written to each run workspace for `--keep-workspace` inspection
 - Inconclusive test verdicts now show failure diagnostics in TAP and JUnit output
-- `allowlist_domains` field on test specs — tests can declare domains needed for `http_request` without editing `blueclaw.yaml`
-- `blueclaw test` — YAML-driven agent regression testing with TAP/JUnit output, Wilson CI scoring for multi-run statistical verdicts, and CI-friendly exit codes
-- `--keep-workspace` flag for `blueclaw test` — preserves temp workspace for post-test inspection instead of cleaning up
-- 11 test assertions: `expected_tools`, `expected_output_contains`, `max_steps`, `max_cost`, `forbidden_tools`, `expected_files`, `expected_file_contains`, `forbidden_output_contains`, `output_regex`, `tool_order`, `max_duration_s` — all deterministic, no LLM-as-judge
+- `allowlist_domains` field on test specs: tests can declare domains needed for `http_request` without editing `blueclaw.yaml`
+- `blueclaw test`: YAML-driven agent regression testing with TAP/JUnit output, Wilson CI scoring for multi-run statistical verdicts, and CI-friendly exit codes
+- `--keep-workspace` flag for `blueclaw test`: preserves temp workspace for post-test inspection instead of cleaning up
+- 11 test assertions: `expected_tools`, `expected_output_contains`, `max_steps`, `max_cost`, `forbidden_tools`, `expected_files`, `expected_file_contains`, `forbidden_output_contains`, `output_regex`, `tool_order`, `max_duration_s`: all deterministic, no LLM-as-judge
 - Spec validation: contradictory tools, invalid regex, negative duration warnings
 - Path traversal guard on `expected_files` and `expected_file_contains`
 
 ## [1.3.0] - 2026-03-19
 ### Added
 
-- Smart context management: `ObservationMaskingManager` replaces `SummarizingConversationManager` as the default conversation manager. Based on [Lindenbauer et al. 2025 "The Complexity Trap"](https://arxiv.org/abs/2508.21433) — observation masking halves per-run costs with no quality loss
+- Smart context management: `ObservationMaskingManager` replaces `SummarizingConversationManager` as the default conversation manager. Based on [Lindenbauer et al. 2025 "The Complexity Trap"](https://arxiv.org/abs/2508.21433): observation masking halves per-run costs with no quality loss
 - Three configurable strategies via `blueclaw.yaml`: `mask` (default, replaces old tool outputs with placeholders), `summarize` (legacy LLM summarization), `hybrid` (mask first, summarize only after N turns)
 - `context` section in `blueclaw.yaml`: `strategy`, `mask_after` (default 10), `summarize_after` (hybrid only, default 43)
 - Context metrics in traces: `context_masked_chars` and `context_strategy` fields on `RunTrace`
@@ -523,12 +523,12 @@ All notable changes to blueclaw will be documented in this file.
 - `BeforeModelCallEvent` hook for proactive masking within multi-tool invocations (same pattern as Strands' `SlidingWindowConversationManager`)
 - `reduce_context` fallback chain: aggressive mask (M=0) then delegate to `SummarizingConversationManager`
 - 35 new tests (400 total)
-- `scripts/bench_context.py` — multi-turn benchmark runner for comparing context strategies. Delta token tracking, isolated workspaces per strategy, error recovery, response capture. Supports `--strategy`, `--model`, `--mask-after`, `--output` flags
+- `scripts/bench_context.py`: multi-turn benchmark runner for comparing context strategies. Delta token tracking, isolated workspaces per strategy, error recovery, response capture. Supports `--strategy`, `--model`, `--mask-after`, `--output` flags
 - Benchmark prompt files for 3 workload categories: `search-small` (small outputs), `retrieval-large` (full page fetches), `mixed-workflow` (search + fetch)
 
 ### Changed
 
-- Default conversation manager switched from `SummarizingConversationManager` to `ObservationMaskingManager` — existing behavior available via `context.strategy: summarize`
+- Default conversation manager switched from `SummarizingConversationManager` to `ObservationMaskingManager`; existing behavior available via `context.strategy: summarize`
 
 ## [1.2.5] - 2026-03-16
 ### Added
@@ -537,7 +537,7 @@ All notable changes to blueclaw will be documented in this file.
 - `blueclaw trace purge` CLI command with `--older-than` and `--dry-run` flags
 - 10 new tests for trace purge (workspace, CLI, config loading)
 - `workspace` section in generated `blueclaw.yaml` from `blueclaw init` (path + trace_retention_days)
-- `scripts/release.py` — gitflow release automation (version bump, changelog, tag, GitHub release, PyPI wait, merge back)
+- `scripts/release.py`: gitflow release automation (version bump, changelog, tag, GitHub release, PyPI wait, merge back)
 
 ### Changed
 
@@ -546,7 +546,7 @@ All notable changes to blueclaw will be documented in this file.
 
 ### Fixed
 
-- `blueclaw.yaml` was tracked in git — removed from tracking and added to `.gitignore`
+- `blueclaw.yaml` was tracked in git: removed from tracking and added to `.gitignore`
 
 ## [1.2.4] - 2026-03-15
 
@@ -561,9 +561,9 @@ All notable changes to blueclaw will be documented in this file.
 
 ### Fixed
 
-- CI test failures for `TestBuildModel` (anthropic, litellm, openai) — `patch("strands.models.XModel")` triggered lazy `__getattr__` which imported real SDK packages not installed in CI. Replaced with `patch.dict` on module `__dict__` to bypass lazy imports
+- CI test failures for `TestBuildModel` (anthropic, litellm, openai): `patch("strands.models.XModel")` triggered lazy `__getattr__` which imported real SDK packages not installed in CI. Replaced with `patch.dict` on module `__dict__` to bypass lazy imports
 - 7 flake8 E501 line-too-long violations in `session.py` system prompt strings
-- Logo not displaying on PyPI — relative image path replaced with absolute raw GitHub URL
+- Logo not displaying on PyPI: relative image path replaced with absolute raw GitHub URL
 
 ## [1.2.2] - 2026-03-15
 
@@ -578,49 +578,49 @@ All notable changes to blueclaw will be documented in this file.
 
 ### Fixed
 
-- Streaming output buffered until complete instead of flushing each chunk — replaced SDK's `PrintingCallbackHandler` with `_StreamingCallback` that flushes immediately, skips tool headers (observer handles those), and emits exactly one trailing newline on complete instead of two
-- Streamed output wrote to raw stdout instead of the session's console sink — `create_agent()` now threads the console's file into the callback so both CLI paths (interactive and scripted run) write to the same destination
+- Streaming output buffered until complete instead of flushing each chunk: replaced SDK's `PrintingCallbackHandler` with `_StreamingCallback` that flushes immediately, skips tool headers (observer handles those), and emits exactly one trailing newline on complete instead of two
+- Streamed output wrote to raw stdout instead of the session's console sink: `create_agent()` now threads the console's file into the callback so both CLI paths (interactive and scripted run) write to the same destination
 
 ## [1.2.1] - 2026-03-15
 
 ### Fixed
 
-- Agent responses used emojis, bold markdown, tables, and verbose motivational filler — added strict tone rules to system prompt: no emojis (even if context contains them), no markdown formatting (terminal doesn't render it), plain short sentences only
-- Agent recommended unavailable movies from stale context without searching — context flagged as unverified memory; time-sensitive queries now require web_search
-- Exit summarizer stored transient data (recommendations, weather, prices, news) in CONTEXT.md causing stale answers — updated both summarizer prompts to exclude time-sensitive data and keep only durable facts
-- Parallel tool call trace output interleaved — `✓`/`✗` result lines now include the tool name so each completion can be matched to its call
+- Agent responses used emojis, bold markdown, tables, and verbose motivational filler: added strict tone rules to system prompt (no emojis even if context contains them, no markdown formatting since the terminal doesn't render it, plain short sentences only)
+- Agent recommended unavailable movies from stale context without searching: context flagged as unverified memory; time-sensitive queries now require web_search
+- Exit summarizer stored transient data (recommendations, weather, prices, news) in CONTEXT.md causing stale answers: updated both summarizer prompts to exclude time-sensitive data and keep only durable facts
+- Parallel tool call trace output interleaved: `✓`/`✗` result lines now include the tool name so each completion can be matched to its call
 
 ## [1.2.0] - 2026-03-15
 
 ### Added
 
-- `blueclaw trace timeline <run_id>` — waterfall timeline showing when each tool call started, duration, cumulative timing, and proportional bar chart with overhead breakdown
-- `blueclaw trace stats` — aggregate metrics across all traces: run count, step counts, avg tokens/cost, timing percentiles (median, p95), top tools by frequency, and step-level failure classification
+- `blueclaw trace timeline <run_id>`: waterfall timeline showing when each tool call started, duration, cumulative timing, and proportional bar chart with overhead breakdown
+- `blueclaw trace stats`: aggregate metrics across all traces (run count, step counts, avg tokens/cost, median and p95 timing, top tools by frequency, step-level failure classification)
 - `--since N` and `--model MODEL` filters for `trace stats`
-- `classify_error()` — heuristic error classifier (timeout, rate_limit, auth, not_found, schema, network, sandbox) for step-level failure aggregation
+- `classify_error()`: heuristic error classifier (timeout, rate_limit, auth, not_found, schema, network, sandbox) for step-level failure aggregation
 - `since` parameter on `Workspace.list_traces()` for date-range filtering
 - Optional `tokens` and `cost` fields on `TraceStep` (forward-compatible for per-step attribution)
 - Current date injected into system prompt so the agent knows "today" without relying on training cutoff
-- Esc Esc interrupt — press Escape twice during agent execution to stop the current turn at the next tool boundary. Non-blocking cbreak stdin polling in `before_tool` hook with escape-sequence disambiguation (50ms peek)
-- Trace Lessons — before each turn, scans past traces for similar goals with failures/cost spikes, injects up to 3 short behavioral hints into the prompt. Reduced repeat oil-price query from 6 tool calls/$0.11 to 1 call/$0.03. Jaccard keyword similarity with minimal stemming, capped at 50 recent traces
-- DuckDuckGo web search via `ddgs` — replaces placeholder with live search returning top 5 results (title, URL, snippet). Lazy import, no try/except (errors propagate to observer)
+- Esc Esc interrupt: press Escape twice during agent execution to stop the current turn at the next tool boundary. Non-blocking cbreak stdin polling in `before_tool` hook with escape-sequence disambiguation (50ms peek)
+- Trace Lessons: before each turn, scans past traces for similar goals with failures/cost spikes, injects up to 3 short behavioral hints into the prompt. Reduced repeat oil-price query from 6 tool calls/$0.11 to 1 call/$0.03. Jaccard keyword similarity with minimal stemming, capped at 50 recent traces
+- DuckDuckGo web search via `ddgs`: replaces placeholder with live search returning top 5 results (title, URL, snippet). Lazy import, no try/except (errors propagate to observer)
 - System prompt guidance to prefer web_search snippets over http_request fetches, reducing unnecessary tool calls
 - 78 new tests for v1.2 features (343 total)
 
 ### Fixed
 
-- `blueclaw run` blocked for several seconds after printing "Done" — synchronous context update replaced with background thread (`BackgroundContextUpdater`). "Done" prints immediately; context update completes before process exits via `updater.wait()`
+- `blueclaw run` blocked for several seconds after printing "Done": synchronous context update replaced with background thread (`BackgroundContextUpdater`). "Done" prints immediately; context update completes before process exits via `updater.wait()`
 - Scripted mode let `http_request` run against non-allowlisted domains (tool failed silently, agent retried 10+ domains). Now cancels the tool call with a clear message directing the agent to use search snippets
-- Background context update failures printed visible `WARNING` to stderr — downgraded to debug level
+- Background context update failures printed visible `WARNING` to stderr: downgraded to debug level
 
 ## [1.1.0] - 2026-03-15
 
 ### Added
 
-- `blueclaw trace explain <run_id>` — LLM-powered post-hoc explanation of recorded traces using a fresh tool-free Agent
-- `blueclaw trace graph <run_id>` — Rich Tree rendering of tool call sequences with status icons, timing, and input summaries
-- `blueclaw trace diff <id1> <id2>` — side-by-side comparison of two runs (steps, tokens, cost, duration with deltas)
-- `blueclaw trace replay <run_id>` — interactive step-through viewer (Enter to advance, q to quit)
+- `blueclaw trace explain <run_id>`: LLM-powered post-hoc explanation of recorded traces using a fresh tool-free Agent
+- `blueclaw trace graph <run_id>`: Rich Tree rendering of tool call sequences with status icons, timing, and input summaries
+- `blueclaw trace diff <id1> <id2>`: side-by-side comparison of two runs (steps, tokens, cost, duration with deltas)
+- `blueclaw trace replay <run_id>`: interactive step-through viewer (Enter to advance, q to quit)
 - `format_trace_for_explanation()` helper in session.py
 - Shared `sample_trace` and `error_trace` test fixtures in conftest.py
 - 33 new tests for trace tooling (265 total)
@@ -631,9 +631,9 @@ All notable changes to blueclaw will be documented in this file.
 
 - Interactive terminal session with Rich welcome banner and pixel art mascot
 - Scripted mode: `blueclaw run "..."` for one-shot execution
-- `blueclaw init` — workspace initialization
-- `blueclaw history` — view past run history
-- `blueclaw --version` — version display
+- `blueclaw init`: workspace initialization
+- `blueclaw history`: view past run history
+- `blueclaw --version`: version display
 - Model-agnostic support: Anthropic, Ollama, OpenAI, LiteLLM via `--model` flag or `blueclaw.yaml`
 - API key validation for Anthropic and OpenAI providers
 - `.env` file support via python-dotenv
@@ -642,8 +642,8 @@ All notable changes to blueclaw will be documented in this file.
 - Protected files (CONTEXT.md, history.jsonl, last_turn.md) blocked from shell access at sandbox level
 - Structured execution tracing: per-run JSON traces in `.blueclaw/traces/`
 - `TraceStep` / `RunTrace` models with input/output summaries, timing, and error capture
-- `blueclaw trace list` — list recent execution traces
-- `blueclaw trace show <run_id>` — display detailed step table for a run
+- `blueclaw trace list`: list recent execution traces
+- `blueclaw trace show <run_id>`: display detailed step table for a run
 - Tool output truncation (12k char limit, head+tail preservation)
 - Test coverage for trace models, workspace trace I/O, observer step accumulation, CLI trace commands, shell tool, and approval hooks (238 tests total)
 - flake8 and black dev dependencies with `.flake8` config

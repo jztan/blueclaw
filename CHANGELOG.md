@@ -4,6 +4,8 @@ All notable changes to blueclaw will be documented in this file.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-03
+
 ### Changed
 - New defaults from the job benchmark (7 real jobs, 4 runs each, plus a
   Kampung session): the running turn is never masked (`context.turn_keep`

@@ -1,6 +1,6 @@
 [project]
 name = "blueclaw"
-version = "3.1.0"
+version = "3.2.0"
 description = "Terminal AI agent with built-in execution tracing and observability"
 readme = "README.md"
 license = {text = "MIT"}
